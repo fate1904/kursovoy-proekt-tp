@@ -11,7 +11,7 @@ public sealed record Flight(int Id, string Number, int AirlineId, int OriginId, 
 public sealed record Passenger(int Id, string FullName, string Passport, string Contact);
 public sealed record Ticket(int Id, string Number, int FlightId, int PassengerId, int Seat,
     ServiceClass Class, TicketStatus Status);
-public sealed record FlightRegistration(int Id, int TicketId, DateTime RegisteredAt, string BoardingPass);
+public sealed record FlightRegistration(int Id, int TicketId, DateTime RegisteredAt, string BoardingPass, decimal BaggageWeight=0, int BaggageCount=0, string[]? BaggageTags=null);
 public enum MaintenanceStatus { Planned, InProgress, Completed, Cancelled }
 public sealed record Maintenance(int Id,int AirplaneId,DateTime Start,DateTime End,string Type,MaintenanceStatus Status);
 public sealed class AirportState

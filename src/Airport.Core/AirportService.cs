@@ -93,27 +93,28 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         Require(!s.Tickets.Any(t=>t.PassengerId==id),"У пассажира есть билеты; удаление запрещено.");
         return s.Passengers.RemoveAll(p=>p.Id==id);
     });
-    private void CheckSeat(AirportState s, Flight flight, int passenger, int seat, ServiceClass cls, int? except=null)
+    private void CheckSeat(AirportState s, Flight flight, int passenger, int? seat, ServiceClass cls, int? except=null)
     {
         Upcoming(flight);Find(s.Passengers,p=>p.Id==passenger,"Пассажир");
         var plane=Find(s.Airplanes,a=>a.Id==flight.AirplaneId,"Самолёт");
-        Require(seat>0 && seat<=plane.Capacity,"Номер места выходит за вместимость самолёта.");
+        Require(seat==null || seat>0 && seat<=plane.Capacity,"Номер места выходит за вместимость самолёта.");
+        Require(s.Tickets.Count(t=>t.Id!=except && t.FlightId==flight.Id && Live(t))<plane.Capacity,"На рейсе нет свободных мест.");
         Require(Enum.IsDefined(cls),"Неизвестный класс обслуживания.");
-        Require(!s.Tickets.Any(t=>t.Id!=except && t.FlightId==flight.Id && Live(t) && t.Seat==seat),"Выбранное место занято.");
+        Require(seat==null || !s.Tickets.Any(t=>t.Id!=except && t.FlightId==flight.Id && Live(t) && t.Seat==seat),"Выбранное место занято.");
         Require(!s.Tickets.Any(t=>t.Id!=except && t.FlightId==flight.Id && Live(t) && t.PassengerId==passenger),"У пассажира уже есть действующий билет на этот рейс.");
     }
-    public Ticket IssueTicket(int flightId,int passengerId,int seat,ServiceClass cls) => repository.Update(s =>
+    public Ticket IssueTicket(int flightId,int passengerId,int? seat,ServiceClass cls) => repository.Update(s =>
     {
         var flight=Find(s.Flights,f=>f.Id==flightId,"Рейс");CheckSeat(s,flight,passengerId,seat,cls);
-        int id=s.NextId++;var ticket=new Ticket(id,$"T{id:000000}",flightId,passengerId,seat,cls,TicketStatus.Active);
+        int id=s.NextId++;var ticket=new Ticket(id,$"T{id:000000}",flightId,passengerId,seat??0,cls,TicketStatus.Active);
         s.Tickets.Add(ticket);return ticket;
     });
-    public Ticket ChangeTicket(int id,int seat,ServiceClass cls) => repository.Update(s =>
+    public Ticket ChangeTicket(int id,int? seat,ServiceClass cls) => repository.Update(s =>
     {
         var ticket=Find(s.Tickets,t=>t.Id==id,"Билет");
         Require(ticket.Status==TicketStatus.Active,"Можно изменить только активный незарегистрированный билет.");
         var flight=Find(s.Flights,f=>f.Id==ticket.FlightId,"Рейс");CheckSeat(s,flight,ticket.PassengerId,seat,cls,id);
-        var changed=ticket with {Seat=seat,Class=cls};s.Tickets[s.Tickets.IndexOf(ticket)]=changed;return changed;
+        var changed=ticket with {Seat=seat??0,Class=cls};s.Tickets[s.Tickets.IndexOf(ticket)]=changed;return changed;
     });
     public void CancelTicket(int id) => repository.Update(s =>
     {
@@ -124,15 +125,29 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         // Registration and boarding pass become invalid in the same saved operation.
         return s.Registrations.RemoveAll(r=>r.TicketId==id);
     });
-    public FlightRegistration Register(int ticketId,string passport) => repository.Update(s =>
+    public FlightRegistration Register(int ticketId,string passport,decimal weight=0,int count=0) => repository.Update(s =>
     {
         var ticket=Find(s.Tickets,t=>t.Id==ticketId,"Билет");
         Require(ticket.Status==TicketStatus.Active,"Регистрация разрешена только для активного билета.");
-        Upcoming(Find(s.Flights,f=>f.Id==ticket.FlightId,"Рейс"));
+        var flight=Find(s.Flights,f=>f.Id==ticket.FlightId,"Рейс");Upcoming(flight);
         var passenger=Find(s.Passengers,p=>p.Id==ticket.PassengerId,"Пассажир");
         Require(passenger.Passport==passport.Trim().ToUpperInvariant(),"Документ не совпадает с данными пассажира.");
         Require(!s.Registrations.Any(r=>r.TicketId==ticketId),"Пассажир уже зарегистрирован.");
-        int id=s.NextId++;var registration=new FlightRegistration(id,ticketId,Now,$"BP{id:000000}");
-        s.Registrations.Add(registration);s.Tickets[s.Tickets.IndexOf(ticket)]=ticket with {Status=TicketStatus.Registered};return registration;
+        var plane=Find(s.Airplanes,a=>a.Id==flight.AirplaneId,"Самолёт");
+        var (limit,pieces)=ticket.Class switch {ServiceClass.Economy=>(23,1),ServiceClass.Business=>(32,2),_=>(40,2)};
+        Require(weight>=0 && count>=0 && (count==0)==(weight==0),"Укажите вес и количество мест багажа.");
+        Require(weight<=limit && count<=pieces,"Превышена норма багажа выбранного класса.");
+        int seat=ticket.Seat;
+        if(seat==0)
+        {
+            var occupied=s.Tickets.Where(t=>t.FlightId==flight.Id && Live(t)).Select(t=>t.Seat).ToHashSet();
+            int first=Math.Max(1,plane.Capacity/10),business=Math.Max(first,plane.Capacity/4);
+            seat=Enumerable.Range(1,plane.Capacity).FirstOrDefault(n=>!occupied.Contains(n) && (ticket.Class switch {ServiceClass.First=>n<=first,ServiceClass.Business=>n>first&&n<=business,_=>n>business}));
+            Require(seat>0,"Нет свободных мест в выбранном классе.");
+        }
+        int id=s.NextId++;
+        var tags=Enumerable.Range(1,count).Select(n=>$"BG{id:000000}-{n:00}").ToArray();
+        var registration=new FlightRegistration(id,ticketId,Now,$"BP{id:000000}",weight,count,tags);
+        s.Registrations.Add(registration);s.Tickets[s.Tickets.IndexOf(ticket)]=ticket with {Status=TicketStatus.Registered,Seat=seat};return registration;
     });
 }

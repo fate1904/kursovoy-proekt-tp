@@ -11,19 +11,16 @@ public sealed class StaffStore
     public StaffStore(string directory)
     {
         Directory.CreateDirectory(directory);string path=Path.Combine(directory,"staff.json");
-        if(File.Exists(path)) users=JsonSerializer.Deserialize<List<StaffUser>>(File.ReadAllText(path))??throw new InvalidDataException("Не удалось прочитать сотрудников.");
-        else
+        users=[];var access=new List<string>{"Доступ сотрудников к системе Аэропорт",""};
+        foreach(var role in StaffAccess.Names)
         {
-            users=[];var access=new List<string>{"Доступ сотрудников к системе Аэропорт","Сохраните пароли в надёжном месте. Этот файл не публикуется веб-сервером.",""};
-            foreach(var role in StaffAccess.Names)
-            {
-                string password=Convert.ToBase64String(RandomNumberGenerator.GetBytes(15))+"aA!7";
-                var user=new StaffUser(role.Key,role.Value,role.Key,"");user=user with{PasswordHash=hasher.HashPassword(user,password)};users.Add(user);
-                access.Add($"{role.Value}: {role.Key} / {password}");
-            }
-            File.WriteAllText(Path.Combine(directory,"initial-access.txt"),string.Join(Environment.NewLine,access));
-            File.WriteAllText(path,JsonSerializer.Serialize(users,new JsonSerializerOptions{WriteIndented=true}));
+            string password=char.ToUpperInvariant(role.Key[0])+role.Key[1..]+"1234";
+            var user=new StaffUser(role.Key,role.Value,role.Key,"");
+            users.Add(user with{PasswordHash=hasher.HashPassword(user,password)});
+            access.Add($"{role.Value}: {role.Key} / {password}");
         }
+        File.WriteAllText(Path.Combine(directory,"initial-access.txt"),string.Join(Environment.NewLine,access));
+        File.WriteAllText(path,JsonSerializer.Serialize(users,new JsonSerializerOptions{WriteIndented=true}));
     }
     public StaffUser? Validate(string login,string password)
     {
