@@ -121,4 +121,19 @@ public sealed class WorkflowTests
         string path=Path.Combine(folder,"airport.json");File.WriteAllText(path,"{broken");
         Assert.Throws<System.Text.Json.JsonException>(()=>repository.Read());Assert.That(File.ReadAllText(path),Is.EqualTo("{broken"));
     }
+    [Test] public void AssignSeatAndBaggage()
+    {
+        var t=service.IssueTicket(7,8,null,ServiceClass.Economy);
+        var r=service.Register(t.Id,"4500123456",20,1);
+        Assert.That(service.Snapshot().Tickets.Single().Seat,Is.GreaterThan(0));
+        Assert.That(r.BaggageTags,Has.Length.EqualTo(1));
+        Assert.That(repository.Read().Registrations.Single().BaggageWeight,Is.EqualTo(20));
+    }
+    [Test] public void ExcessBaggageDoesNotRegister()
+    {
+        var t=service.IssueTicket(7,8,null,ServiceClass.Economy);
+        Assert.Throws<BusinessException>(()=>service.Register(t.Id,"4500123456",24,1));
+        Assert.That(service.Snapshot().Tickets.Single().Seat,Is.Zero);
+        Assert.That(service.Snapshot().Registrations,Is.Empty);
+    }
 }

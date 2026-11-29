@@ -30,6 +30,8 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(StaffAccess.Section(operation)!=section || !StaffAccess.Execute(StaffAccess.Role(User),operation))return Forbid();
         string Text(string key)=>f[key].ToString();
         int Number(string key)=>int.TryParse(Text(key),out int n)?n:throw new BusinessException("Проверьте числовое поле: "+key);
+        int? Seat()=>string.IsNullOrWhiteSpace(Text("Seat"))?null:Number("Seat");
+        decimal Weight()=>string.IsNullOrWhiteSpace(Text("BaggageWeight"))?0:decimal.TryParse(Text("BaggageWeight").Replace(',','.'),NumberStyles.Number,CultureInfo.InvariantCulture,out var w)?w:throw new BusinessException("Укажите вес багажа.");
         int? id=int.TryParse(Text("Id"),out int parsed)?parsed:null;
         int RequiredId()=>id??throw new BusinessException("Запись не выбрана.");
         DateTime Date(string key)=>DateTime.TryParseExact(Text(key),"yyyy-MM-ddTHH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date:throw new BusinessException("Укажите дату и время.");
@@ -44,10 +46,10 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
                 case "delete-passenger":service.DeletePassenger(RequiredId());break;
                 case "save-airplane":service.SaveAirplane(id,Text("Registration"),Text("Model"),Number("Capacity"),Number("AirlineId"));break;
                 case "delete-airplane":service.DeleteAirplane(RequiredId());break;
-                case "issue-ticket":var t=service.IssueTicket(Number("FlightId"),Number("PassengerId"),Number("Seat"),(ServiceClass)Number("Class"));message="Оформлен билет "+t.Number;break;
-                case "change-ticket":service.ChangeTicket(RequiredId(),Number("Seat"),(ServiceClass)Number("Class"));break;
+                case "issue-ticket":var t=service.IssueTicket(Number("FlightId"),Number("PassengerId"),Seat(),(ServiceClass)Number("Class"));message="Оформлен билет "+t.Number;break;
+                case "change-ticket":service.ChangeTicket(RequiredId(),Seat(),(ServiceClass)Number("Class"));break;
                 case "cancel-ticket":service.CancelTicket(RequiredId());message="Билет отменён. Регистрация и посадочный талон аннулированы.";break;
-                case "register":var r=service.Register(Number("TicketId"),Text("Passport"));message="Регистрация выполнена. Талон "+r.BoardingPass;section="registrations";break;
+                case "register":var r=service.Register(Number("TicketId"),Text("Passport"),Weight(),string.IsNullOrWhiteSpace(Text("BaggageCount"))?0:Number("BaggageCount"));message="Регистрация выполнена. Талон "+r.BoardingPass;section="registrations";break;
                 case "availability":message=service.IsAirplaneAvailable(Number("AirplaneId"),Date("Departure"),Date("Arrival"))?"Самолёт доступен в выбранный период.":"Самолёт занят рейсом или техническим обслуживанием.";break;
                 case "save-airport":catalog.SaveAirport(id,Text("Name"),Text("Iata"),Text("City"));break;
                 case "delete-airport":catalog.DeleteAirport(RequiredId());break;
@@ -73,6 +75,7 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(r==null)return NotFound("Действующая регистрация не найдена.");
         var t=s.Tickets.First(t=>t.Id==r.TicketId);var f=s.Flights.First(f=>f.Id==t.FlightId);var p=s.Passengers.First(p=>p.Id==t.PassengerId);
         string text=$"ПОСАДОЧНЫЙ ТАЛОН\n{r.BoardingPass}\nПассажир: {p.FullName}\nРейс: {f.Number}\nВылет: {f.Departure:dd.MM.yyyy HH:mm}\nМесто: {t.Seat}\nКласс: {Workspace.Classes[(int)t.Class]}\nРегистрация: {r.RegisteredAt:g}";
+        text+=$"\nБагаж: {r.BaggageWeight} кг, мест: {r.BaggageCount}\nБирки: {string.Join(", ",r.BaggageTags??[])}";
         return download?File(Encoding.UTF8.GetBytes(text),"text/plain; charset=utf-8",r.BoardingPass+".txt"):Content(text,"text/plain; charset=utf-8");
     }
     [HttpGet("/error")]
