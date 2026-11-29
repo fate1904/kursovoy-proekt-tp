@@ -1,0 +1,80 @@
+using System.Globalization;
+using System.Text;
+using Airport.Core;
+using Airport.Web.Models;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Authorization;
+using Airport.Web.Security;
+
+namespace Airport.Web.Controllers;
+[Authorize]
+public sealed class WorkspaceController(AirportService service,CatalogService catalog) : Controller
+{
+    private static readonly string[] Sections=["flights","passengers","tickets","registrations","airplanes","references","maintenance"];
+    [HttpGet("/")]
+    [HttpGet("/{section}")]
+    public IActionResult Index(string? section=null,int? edit=null,int? flight=null,string? message=null)
+    {
+        string role=StaffAccess.Role(User);section??=StaffAccess.Home(role);
+        if(!Sections.Contains(section))return NotFound();
+        if(!StaffAccess.View(role,section))return Forbid();
+        if(edit!=null && (section=="flights"&&role!=StaffAccess.Dispatcher || section=="airplanes"&&role!=StaffAccess.Technician || section=="tickets"&&role!=StaffAccess.Cashier))return Forbid();
+        return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=edit,FlightFilter=flight,Message=message});
+    }
+    [HttpPost("/operate")]
+    public IActionResult Operate()
+    {
+        var f=Request.Form;string section=f["section"].ToString();
+        if(!Sections.Contains(section))return BadRequest();
+        string operation=f["operation"].ToString();
+        if(StaffAccess.Section(operation)!=section || !StaffAccess.Execute(StaffAccess.Role(User),operation))return Forbid();
+        string Text(string key)=>f[key].ToString();
+        int Number(string key)=>int.TryParse(Text(key),out int n)?n:throw new BusinessException("Проверьте числовое поле: "+key);
+        int? id=int.TryParse(Text("Id"),out int parsed)?parsed:null;
+        int RequiredId()=>id??throw new BusinessException("Запись не выбрана.");
+        DateTime Date(string key)=>DateTime.TryParseExact(Text(key),"yyyy-MM-ddTHH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date:throw new BusinessException("Укажите дату и время.");
+        try
+        {
+            string message="Изменения сохранены.";
+            switch(Text("operation"))
+            {
+                case "save-flight": service.SaveFlight(id,Text("Number"),Number("AirlineId"),Number("OriginId"),Number("DestinationId"),Number("AirplaneId"),Date("Departure"),Date("Arrival"),(FlightStatus)Number("Status"));break;
+                case "delete-flight":service.DeleteFlight(RequiredId());break;
+                case "save-passenger":service.SavePassenger(id,Text("FullName"),Text("Passport"),Text("Contact"));break;
+                case "delete-passenger":service.DeletePassenger(RequiredId());break;
+                case "save-airplane":service.SaveAirplane(id,Text("Registration"),Text("Model"),Number("Capacity"),Number("AirlineId"));break;
+                case "delete-airplane":service.DeleteAirplane(RequiredId());break;
+                case "issue-ticket":var t=service.IssueTicket(Number("FlightId"),Number("PassengerId"),Number("Seat"),(ServiceClass)Number("Class"));message="Оформлен билет "+t.Number;break;
+                case "change-ticket":service.ChangeTicket(RequiredId(),Number("Seat"),(ServiceClass)Number("Class"));break;
+                case "cancel-ticket":service.CancelTicket(RequiredId());message="Билет отменён. Регистрация и посадочный талон аннулированы.";break;
+                case "register":var r=service.Register(Number("TicketId"),Text("Passport"));message="Регистрация выполнена. Талон "+r.BoardingPass;section="registrations";break;
+                case "availability":message=service.IsAirplaneAvailable(Number("AirplaneId"),Date("Departure"),Date("Arrival"))?"Самолёт доступен в выбранный период.":"Самолёт занят рейсом или техническим обслуживанием.";break;
+                case "save-airport":catalog.SaveAirport(id,Text("Name"),Text("Iata"),Text("City"));break;
+                case "delete-airport":catalog.DeleteAirport(RequiredId());break;
+                case "save-airline":catalog.SaveAirline(id,Text("Name"),Text("Iata"));break;
+                case "delete-airline":catalog.DeleteAirline(RequiredId());break;
+                case "save-maintenance":catalog.SaveMaintenance(id,Number("AirplaneId"),Date("Departure"),Date("Arrival"),Text("Type"),(MaintenanceStatus)Number("Status"));break;
+                case "delete-maintenance":catalog.DeleteMaintenance(RequiredId());break;
+                default:return BadRequest();
+            }
+            return RedirectToAction(nameof(Index),new {section,message});
+        }
+        catch(BusinessException ex)
+        {
+            Response.StatusCode=400;
+            return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=id,Posted=f,Error=ex.Message});
+        }
+    }
+    [HttpGet("/boarding-pass/{id:int}")]
+    public IActionResult BoardingPass(int id,bool download=false)
+    {
+        if(StaffAccess.Role(User)!=StaffAccess.Registrar)return Forbid();
+        var s=service.Snapshot();var r=s.Registrations.FirstOrDefault(r=>r.Id==id);
+        if(r==null)return NotFound("Действующая регистрация не найдена.");
+        var t=s.Tickets.First(t=>t.Id==r.TicketId);var f=s.Flights.First(f=>f.Id==t.FlightId);var p=s.Passengers.First(p=>p.Id==t.PassengerId);
+        string text=$"ПОСАДОЧНЫЙ ТАЛОН\n{r.BoardingPass}\nПассажир: {p.FullName}\nРейс: {f.Number}\nВылет: {f.Departure:dd.MM.yyyy HH:mm}\nМесто: {t.Seat}\nКласс: {Workspace.Classes[(int)t.Class]}\nРегистрация: {r.RegisteredAt:g}";
+        return download?File(Encoding.UTF8.GetBytes(text),"text/plain; charset=utf-8",r.BoardingPass+".txt"):Content(text,"text/plain; charset=utf-8");
+    }
+    [HttpGet("/error")]
+    public IActionResult Error()=>Problem("Не удалось выполнить операцию. Проверьте доступ к файлу данных; существующие данные не сбрасывались.");
+}

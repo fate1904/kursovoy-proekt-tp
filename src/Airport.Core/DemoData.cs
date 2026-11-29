@@ -1,0 +1,30 @@
+namespace Airport.Core;
+
+public static class DemoData
+{
+    public static void Initialize(JsonRepository repository, DateTime now)
+    {
+        if (repository.Read().Airports.Count != 0)
+        {
+            var old=repository.Read();
+            if(old.Airlines.Any(a=>a.Name=="Учебные авиалинии") || old.Airplanes.Any(a=>a.Model.StartsWith("Учебный самолёт")) || old.Passengers.Any(p=>p.Passport=="DEMO000001"))
+                repository.Update(s=>{
+                    s.Airlines=s.Airlines.Select(a=>a.Name=="Учебные авиалинии"?a with{Name="АэроЛайн"}:a).ToList();
+                    s.Airplanes=s.Airplanes.Select(a=>a.Model=="Учебный самолёт 120"?a with{Model="Airbus A319",Registration="RA-73101"}:a.Model=="Учебный самолёт 80"?a with{Model="Embraer 170",Registration="RA-73102"}:a).ToList();
+                    s.Passengers=s.Passengers.Select(p=>p.Passport=="DEMO000001"?p with{Passport="4500123456"}:p).ToList();return true;
+                });
+            return;
+        }
+        repository.Update(s =>
+        {
+            s.Airports = [new(1,"Шереметьево","SVO","Москва"), new(2,"Пулково","LED","Санкт-Петербург"), new(3,"Казань","KZN","Казань")];
+            s.Airlines = [new(4,"АэроЛайн","UA")];
+            s.Airplanes = [new(5,"RA-73101","Airbus A319",120,4),new(6,"RA-73102","Embraer 170",80,4)];
+            var departure = now.Date.AddDays(2).AddHours(12);
+            s.Flights = [new(7,"UA101",4,1,2,5,departure,departure.AddHours(2),FlightStatus.Scheduled)];
+            s.Passengers = [new(8,"Иванов Иван Иванович","4500123456","demo@example.test")];
+            s.NextId = 9;
+            return true;
+        });
+    }
+}
