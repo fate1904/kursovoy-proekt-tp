@@ -1,0 +1,76 @@
+@model Workspace
+@{
+    var s = Model.State;
+    var canEdit = StaffAccess.Role(User) == StaffAccess.Dispatcher;
+    var date = Model.DepartureDate?.ToString("yyyy-MM-dd");
+    var postUrl = Url.Action("Operate", new { departureDate = date, statusFilter = Model.StatusFilter, flightNumber = Model.FlightNumber });
+    var flights = s.Flights.Where(f =>
+        (!Model.DepartureDate.HasValue || DateOnly.FromDateTime(f.Departure) == Model.DepartureDate) &&
+        (!Model.StatusFilter.HasValue || f.Status == Model.StatusFilter) &&
+        f.Number.Contains(Model.FlightNumber, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Departure).ToArray();
+    string Airport(int id) => s.Airports.First(a => a.Id == id).Iata;
+}
+<form action="/flights" method="get" class="filter panel filter-panel">
+    <label>Дата вылета<input type="date" name="departureDate" value="@date"/></label>
+    <label>Статус
+        <select name="statusFilter">
+            <option value="">Все статусы</option>
+            @foreach(var status in Enum.GetValues<FlightStatus>())
+            {
+                <option value="@status" selected="@(Model.StatusFilter == status)">@Workspace.FlightLabels[(int)status]</option>
+            }
+        </select>
+    </label>
+    <label>Номер рейса
+        <span class="input-icon">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input type="search" name="flightNumber" value="@Model.FlightNumber" maxlength="150" placeholder="Например, UA101"/>
+        </span>
+    </label>
+    <div class="filter-actions">
+        <button type="submit" class="button secondary">Показать</button>
+        @if(date != null || Model.StatusFilter != null || Model.FlightNumber.Length > 0)
+        {
+            <a href="/flights">Сбросить</a>
+        }
+    </div>
+</form>
+<div class="table">
+    <table aria-label="Расписание рейсов">
+        <thead><tr><th>Рейс</th><th>Маршрут</th><th>Самолёт</th><th>Вылет</th><th>Прилёт</th><th>Статус</th>@if(canEdit){<th>Действия</th>}</tr></thead>
+        <tbody>
+        @foreach(var f in flights)
+        {
+            var editUrl = Url.Action("Index", new { section = "flights", edit = f.Id, departureDate = date, statusFilter = Model.StatusFilter, flightNumber = Model.FlightNumber }) + "#editor";
+            <tr class="@(f.Id == Model.EditId ? "selected-row" : null)">
+                <td class="identifier">@f.Number</td>
+                <td class="route">@Airport(f.OriginId) <span aria-hidden="true">→</span> @Airport(f.DestinationId)</td>
+                <td>@s.Airplanes.First(a => a.Id == f.AirplaneId).Registration</td>
+                <td><time datetime="@f.Departure.ToString("s")" class="flight-time"><strong>@f.Departure.ToString("HH:mm")</strong><small>@f.Departure.ToString("dd.MM.yyyy")</small></time></td>
+                <td><time datetime="@f.Arrival.ToString("s")" class="flight-time"><strong>@f.Arrival.ToString("HH:mm")</strong><small>@f.Arrival.ToString("dd.MM.yyyy")</small></time></td>
+                <td><span class="badge status-@f.Status.ToString().ToLowerInvariant()">@Workspace.FlightLabels[(int)f.Status]</span></td>
+                @if(canEdit)
+                {
+                    <td><div class="actions">
+                        <a href="@editUrl">Изменить</a>
+                        <form action="@postUrl" method="post">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="section" value="flights"/>
+                            <input type="hidden" name="Id" value="@f.Id"/>
+                            <button name="operation" value="delete-flight" class="link danger">Удалить</button>
+                        </form>
+                    </div></td>
+                }
+            </tr>
+        }
+        @if(flights.Length == 0)
+        {
+            <tr><td class="empty" colspan="@(canEdit ? 7 : 6)">Рейсы не найдены.</td></tr>
+        }
+        </tbody>
+    </table>
+</div>
+@if(canEdit)
+{
+    await Html.RenderPartialAsync("_FlightEditor", Model);
+}

@@ -32,7 +32,14 @@ public sealed class CatalogService(JsonRepository repository)
     public Maintenance SaveMaintenance(int? id,int plane,DateTime start,DateTime end,string type,MaintenanceStatus status)=>repository.Update(s=>
     {
         type=Text(type);Require(Enum.IsDefined(status),"Неизвестный статус обслуживания.");Require(end>start,"Окончание должно быть позже начала.");
-        Require(s.Airplanes.Any(a=>a.Id==plane),"Самолёт не найден.");Require(id==null||s.Maintenance.Any(m=>m.Id==id),"Обслуживание не найдено.");
+        Require(s.Airplanes.Any(a=>a.Id==plane),"Самолёт не найден.");
+        if (id.HasValue)
+        {
+            var previous = s.Maintenance.FirstOrDefault(m => m.Id == id)
+                ?? throw new BusinessException("Обслуживание не найдено.");
+            Require(previous.Status != MaintenanceStatus.Completed || status == MaintenanceStatus.Completed,
+                "Статус завершённого технического обслуживания изменить нельзя.");
+        }
         bool active=status is MaintenanceStatus.Planned or MaintenanceStatus.InProgress;
         Require(!active||!s.Flights.Any(f=>f.AirplaneId==plane&&f.Status!=FlightStatus.Cancelled&&start<f.Arrival&&end>f.Departure),"Период обслуживания пересекается с рейсом.");
         Require(!active||!s.Maintenance.Any(m=>m.Id!=id&&m.AirplaneId==plane&&m.Status is MaintenanceStatus.Planned or MaintenanceStatus.InProgress&&start<m.End&&end>m.Start),"Период пересекается с другим обслуживанием.");
@@ -41,6 +48,6 @@ public sealed class CatalogService(JsonRepository repository)
     public void DeleteMaintenance(int id)=>repository.Update(s=>
     {
         var m=s.Maintenance.FirstOrDefault(m=>m.Id==id)??throw new BusinessException("Обслуживание не найдено.");
-        Require(m.Status==MaintenanceStatus.Planned,"Удалить можно только запланированное обслуживание. Измените статус записи.");return s.Maintenance.RemoveAll(m=>m.Id==id);
+        Require(m.Status==MaintenanceStatus.Planned,"Удалить можно только запланированное обслуживание.");return s.Maintenance.RemoveAll(m=>m.Id==id);
     });
 }

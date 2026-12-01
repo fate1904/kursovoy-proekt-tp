@@ -14,5 +14,17 @@ public sealed class CatalogTests
     [Test]public void MaintenanceBlocksPlaneAndFlight(){var start=now.AddDays(4);catalog.SaveMaintenance(null,6,start,start.AddHours(2),"Проверка",MaintenanceStatus.Planned);Assert.That(service.IsAirplaneAvailable(6,start,start.AddHours(1)),Is.False);Assert.Throws<BusinessException>(()=>service.SaveFlight(null,"UA900",4,1,2,6,start,start.AddHours(1),FlightStatus.Scheduled));}
     [Test]public void MaintenanceCannotOverlapFlight(){var f=repo.Read().Flights.Single();Assert.Throws<BusinessException>(()=>catalog.SaveMaintenance(null,5,f.Departure,f.Arrival,"Проверка",MaintenanceStatus.Planned));}
     [Test]public void MaintenanceHistoryIsRetained(){var start=now.AddDays(-2);var m=catalog.SaveMaintenance(null,6,start,start.AddHours(2),"Осмотр",MaintenanceStatus.Completed);Assert.Throws<BusinessException>(()=>catalog.DeleteMaintenance(m.Id));Assert.That(repo.Read().Maintenance,Has.Count.EqualTo(1));}
+    [TestCase(MaintenanceStatus.Planned)]
+    [TestCase(MaintenanceStatus.InProgress)]
+    [TestCase(MaintenanceStatus.Cancelled)]
+    public void CompletedMaintenanceCannotReturnToAnotherStatus(MaintenanceStatus status)
+    {
+        var start = now.AddDays(-2);
+        var end = start.AddHours(2);
+        var entry = catalog.SaveMaintenance(null, 6, start, end, "Осмотр", MaintenanceStatus.Completed);
+        Assert.Throws<BusinessException>(() => catalog.SaveMaintenance(entry.Id, 6, start, end, "Осмотр", status));
+        Assert.Throws<BusinessException>(() => catalog.DeleteMaintenance(entry.Id));
+        Assert.That(repo.Read().Maintenance.Single(), Is.EqualTo(entry));
+    }
     [Test]public void PlannedMaintenanceCanBeChangedAndDeleted(){var start=now.AddDays(4);var m=catalog.SaveMaintenance(null,6,start,start.AddHours(2),"Осмотр",MaintenanceStatus.Planned);catalog.SaveMaintenance(m.Id,6,start.AddDays(1),start.AddDays(1).AddHours(2),"Регламент",MaintenanceStatus.Planned);catalog.DeleteMaintenance(m.Id);Assert.That(repo.Read().Maintenance,Is.Empty);}
 }

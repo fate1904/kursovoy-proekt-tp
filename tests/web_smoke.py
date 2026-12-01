@@ -65,15 +65,62 @@ with tempfile.TemporaryDirectory(prefix='airport-role-tests-') as temp:
         check('Cashier creates passenger',c.post('passengers','save-passenger',FullName='<script>alert(1)</script>',Passport='WEB-001',Contact='test@example.test')[0]==302)
         raw=c.opener.open(base+'/passengers').read().decode();check('Output encoding','&lt;script&gt;' in raw)
         state=json.loads(data.read_text());person=next(p for p in state['Passengers'] if p['Passport']=='WEB-001')
-        check('Cashier issues ticket',c.post('tickets','issue-ticket',FlightId=7,PassengerId=person['Id'],Seat=12,Class=0)[0]==302)
+        check('Seat outside class rejected',c.post('tickets','issue-ticket',FlightId=7,PassengerId=person['Id'],Seat=12,Class=0)[0]==400)
+        check('Cashier issues ticket',c.post('tickets','issue-ticket',FlightId=7,PassengerId=person['Id'],Seat=31,Class=0)[0]==302)
         ticket=json.loads(data.read_text())['Tickets'][0]
+        flight=datetime.fromisoformat(state['Flights'][0]['Departure'])+timedelta(days=1)
+        check('Dispatcher creates second flight',d.post('flights','save-flight',Number='UA202',AirlineId=4,OriginId=1,DestinationId=2,AirplaneId=6,Departure=flight.strftime('%Y-%m-%dT%H:%M'),Arrival=(flight+timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M'),Status=0)[0]==302)
+        other_flight=next(x for x in json.loads(data.read_text())['Flights'] if x['Number']=='UA202')
+        def schedule(client, **query):
+            status,body,_=client.request('/flights?'+urlencode(query))
+            return status,re.findall(r'<td class="identifier">([^<]+)</td>',body)
+        check('Flight date filter matches the departure date',schedule(d,departureDate=flight.date().isoformat())==(200,['UA202']))
+        check('Flight number filter is case insensitive',schedule(c,flightNumber='ua10')==(200,['UA101']))
+        check('Flight status can filter all rows out',schedule(d,statusFilter='Cancelled')==(200,[]))
+        check('Flight date, number and status filters work together',schedule(d,departureDate=flight.date().isoformat(),flightNumber='ua2',statusFilter='Scheduled')==(200,['UA202']))
+        check('Cashier issues ticket on second flight',c.post('tickets','issue-ticket',FlightId=other_flight['Id'],PassengerId=8,Seat='',Class=0)[0]==302)
+        other_ticket=json.loads(data.read_text())['Tickets'][-1]
+        by_number=r.request('/registrations?'+urlencode({'ticketSearch':ticket['Number'].lower()}))[1]
+        check('Search by ticket number is case insensitive',ticket['Number'] in by_number and other_ticket['Number'] not in by_number)
+        by_name=r.request('/registrations?'+urlencode({'ticketSearch':'иванов'}))[1]
+        check('Search finds partial passenger name',other_ticket['Number'] in by_name and ticket['Number'] not in by_name)
+        check('Search has an empty state','Подходящих билетов не найдено.' in r.request('/registrations?ticketSearch=NO-SUCH-TICKET')[1])
         check('Wrong document rejected',r.post('registrations','register',TicketId=ticket['Id'],Passport='WRONG')[0]==400)
         check('Registrar registers',r.post('registrations','register',TicketId=ticket['Id'],Passport='WEB-001')[0]==302)
         registration=json.loads(data.read_text())['Registrations'][0];url=f"/boarding-pass/{registration['Id']}"
+        check('Registrar registers passenger on second flight',r.post('registrations','register',TicketId=other_ticket['Id'],Passport='4500123456')[0]==302)
+        other_registration=next(x for x in json.loads(data.read_text())['Registrations'] if x['TicketId']==other_ticket['Id'])
+        all_flights=r.request('/registrations')[1]
+        check('Unfiltered registration list shows both flights',all(x['BoardingPass'] in all_flights for x in (registration,other_registration)))
+        for selected,expected,excluded in ((7,registration,other_registration),(other_flight['Id'],other_registration,registration)):
+            filtered=r.request('/registrations?'+urlencode({'flight':selected}))[1]
+            check(f'Registration list filtered to flight {selected}',expected['BoardingPass'] in filtered and excluded['BoardingPass'] not in filtered)
         pass_result=r.request(url+'?download=true');check('Registrar downloads pass',pass_result[0]==200 and 'attachment' in pass_result[2].get('Content-Disposition','') and 'УЧЕБ' not in pass_result[1])
         check('Cashier cannot download pass',denied(c.request(url)))
         check('Cashier cancels ticket',c.post('tickets','cancel-ticket',Id=ticket['Id'])[0]==302)
         check('Cancelled pass unavailable',r.request(url)[0]==404)
+        check('Unassigned ticket reserves economy place',c.post('tickets','issue-ticket',FlightId=7,PassengerId=person['Id'],Seat='',Class=0)[0]==302)
+        state=json.loads(data.read_text())
+        second=state['Tickets'][-1]
+        flight=next(f for f in state['Flights'] if f['Id']==7)
+        flight_fields={key:flight[key] for key in ('Id','Number','AirlineId','OriginId','DestinationId','AirplaneId')}
+        departure=datetime.fromisoformat(flight['Departure'])+timedelta(hours=1)
+        arrival=datetime.fromisoformat(flight['Arrival'])+timedelta(hours=1)
+        times={'Departure':departure.strftime('%Y-%m-%dT%H:%M'),'Arrival':arrival.strftime('%Y-%m-%dT%H:%M')}
+        check('Future flight cannot be completed',d.post('flights','save-flight',**flight_fields,**times,Status=4)[0]==400)
+        check('Delayed flight with tickets rescheduled',d.post('flights','save-flight',**flight_fields,**times,Status=1)[0]==302)
+        check('Flight status filter returns only delayed flights',schedule(d,statusFilter='Delayed')==(200,['UA101']))
+        check('Registrar checks in with baggage on delayed flight',r.post('registrations','register',TicketId=second['Id'],Passport='WEB-001',BaggageWeight=20,BaggageCount=1)[0]==302)
+        registration=next(x for x in json.loads(data.read_text())['Registrations'] if x['TicketId']==second['Id'])
+        url=f"/boarding-pass/{registration['Id']}"
+        pass_result=r.request(url+'?download=true')
+        check('Pass reflects new time, assigned seat and baggage tag',pass_result[0]==200 and departure.strftime('%d.%m.%Y %H:%M') in pass_result[1] and 'Место: 31' in pass_result[1] and registration['BaggageTags'][0] in pass_result[1])
+        check('Dispatcher cancels delayed flight',d.post('flights','save-flight',**flight_fields,**times,Status=2)[0]==302)
+        check('Cancelled flight pass hidden and cannot be downloaded',r.request(url+'?download=true')[0]==404 and registration['BoardingPass'] not in r.request('/registrations')[1])
+        state=json.loads(data.read_text())
+        check('Flight cancellation affects only its own tickets and registrations',
+              all(ticket['Status']=='Cancelled' for ticket in state['Tickets'] if ticket['FlightId']==7)
+              and state['Registrations']==[other_registration])
         check('Admin creates airport',a.post('references','save-airport',Name='Новый аэропорт',Iata='AAA',City='Город')[0]==302)
         airport=next(x for x in json.loads(data.read_text())['Airports'] if x['Iata']=='AAA')
         check('Admin edits airport',a.post('references','save-airport',Id=airport['Id'],Name='Изменённый аэропорт',Iata='AAA',City='Город')[0]==302)
@@ -82,6 +129,13 @@ with tempfile.TemporaryDirectory(prefix='airport-role-tests-') as temp:
         check('Technician schedules maintenance',t.post('maintenance','save-maintenance',AirplaneId=6,Departure=maintenance_start.strftime('%Y-%m-%dT%H:%M'),Arrival=end.strftime('%Y-%m-%dT%H:%M'),Type='Проверка',Status=0)[0]==302)
         availability=d.post('airplanes','availability',AirplaneId=6,Departure=maintenance_start.strftime('%Y-%m-%dT%H:%M'),Arrival=end.strftime('%Y-%m-%dT%H:%M'))
         check('Maintenance blocks availability','занят' in unquote(availability[2].get('Location','')))
+        work_entry=json.loads(data.read_text())['Maintenance'][0]
+        maintenance_fields={'Id':work_entry['Id'],'AirplaneId':6,'Departure':maintenance_start.strftime('%Y-%m-%dT%H:%M'),
+                            'Arrival':end.strftime('%Y-%m-%dT%H:%M'),'Type':'Проверка'}
+        check('Technician completes maintenance',t.post('maintenance','save-maintenance',**maintenance_fields,Status=2)[0]==302)
+        check('Completed maintenance cannot be made planned',t.post('maintenance','save-maintenance',**maintenance_fields,Status=0)[0]==400)
+        check('Completed maintenance is still protected from deletion',t.post('maintenance','delete-maintenance',Id=work_entry['Id'])[0]==400)
+        check('Completed maintenance is visible in history','Завершено' in t.request('/maintenance')[1])
         for role,client in clients.items():
             page=client.request('/'+section_for[role])[1].lower()
             check('No version or study labels '+role,not any(x in page for x in ['учебн','веб-версия','курсовой проект','следующий этап']))

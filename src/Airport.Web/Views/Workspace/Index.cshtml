@@ -1,67 +1,94 @@
 @model Workspace
 @{
     var s=Model.State;
-    var sections=new[]{("flights","Рейсы"),("passengers","Пассажиры"),("tickets","Билеты"),("registrations","Регистрация"),("airplanes","Самолёты"),("references","Справочники"),("maintenance","Техническое обслуживание")};
+    var sections=new[]{("flights","Рейсы","flight"),("passengers","Пассажиры","people"),("tickets","Билеты","ticket"),("registrations","Регистрация","register"),("airplanes","Самолёты","plane"),("references","Справочники","book"),("maintenance","Техническое обслуживание","tools")};
     string role=StaffAccess.Role(User);
-    bool canFlights=role==StaffAccess.Dispatcher, canTickets=role==StaffAccess.Cashier, canPlanes=role==StaffAccess.Technician;
+    bool canTickets=role==StaffAccess.Cashier, canPlanes=role==StaffAccess.Technician;
     sections=sections.Where(x=>StaffAccess.View(role,x.Item1)).ToArray();
     string title=sections.First(x=>x.Item1==Model.Section).Item2;
-    string Airport(int id)=>s.Airports.First(a=>a.Id==id).Iata;
     string Person(int id)=>s.Passengers.First(p=>p.Id==id).FullName;
     string Flight(int id)=>s.Flights.First(f=>f.Id==id).Number;
+    var now = DateTime.Now;
+    var upcoming = s.Flights.Where(f => AirportService.IsUpcoming(f, now)).Select(f => f.Id).ToHashSet();
     string V(string key,object? value=null)=>Model.Value(key,value);
 }
-<!doctype html><html lang="ru"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>@title — Аэропорт</title><link rel="stylesheet" href="/site.css"/></head>
-<body><div class="app-layout"><aside class="sidebar"><a class="brand" href="/"><span class="brand-icon">↗</span><span>Аэропорт<small>Операционный центр</small></span></a><div class="nav-label">Рабочие разделы</div><nav aria-label="Разделы">@foreach(var tab in sections){<a href="/@tab.Item1" class="@(tab.Item1==Model.Section?"active":"")" aria-current="@(tab.Item1==Model.Section?"page":null)"><span class="nav-dot"></span>@tab.Item2</a>}</nav><div class="staff-card"><span class="avatar">@User.Identity!.Name![0]</span><div><strong>@User.Identity.Name</strong><small>@User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value</small></div><form action="/logout" method="post">@Html.AntiForgeryToken()<button class="logout" aria-label="Выйти">Выйти</button></form></div></aside><div class="workspace"><header class="topbar"><span>Рабочее пространство / @title</span><span class="today">@DateTime.Now.ToString("dd.MM.yyyy")</span></header><main><div class="page-heading"><div><div class="eyebrow">@StaffAccess.Names[role]</div><h1>@title</h1></div><span class="workspace-status"><i></i>Система доступна</span></div><div class="stats"><div><span>Рейсы в расписании</span><strong>@s.Flights.Count(f=>f.Status!=FlightStatus.Cancelled)</strong></div><div><span>@(role==StaffAccess.Cashier?"Оформленные билеты":"Воздушные суда")</span><strong>@(role==StaffAccess.Cashier?s.Tickets.Count(t=>t.Status!=TicketStatus.Cancelled):s.Airplanes.Count)</strong></div><div><span>@(role==StaffAccess.Registrar?"Зарегистрировано пассажиров":"Авиакомпании")</span><strong>@(role==StaffAccess.Registrar?s.Registrations.Count:s.Airlines.Count)</strong></div></div>
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>@title — Аэропорт</title>
+    <link rel="stylesheet" href="/site.css"/>
+    @if(Model.Section == "registrations") { <script src="/site.js" defer></script> }
+</head>
+<body>
+@await Html.PartialAsync("_Icons")
+<div class="app-layout">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <svg class="icon brand-mark" aria-hidden="true"><use href="#i-departure"></use></svg>
+            <span>Аэропорт</span>
+        </a>
+        <nav aria-label="Разделы">
+            @foreach(var tab in sections)
+            {
+                <a href="/@tab.Item1" class="@(tab.Item1==Model.Section?"active":null)" aria-current="@(tab.Item1==Model.Section?"page":null)">
+                    <svg class="icon" aria-hidden="true"><use href="@("#i-"+tab.Item3)"></use></svg>
+                    <span>@tab.Item2</span>
+                </a>
+            }
+        </nav>
+        <div class="staff-card">
+            <div class="staff-role"><svg class="icon" aria-hidden="true"><use href="#i-user"></use></svg><span>@StaffAccess.Names[role]</span></div>
+            <form action="/logout" method="post">
+                @Html.AntiForgeryToken()
+                <button class="logout" aria-label="Выйти"><svg class="icon" aria-hidden="true"><use href="#i-exit"></use></svg>Выйти</button>
+            </form>
+        </div>
+    </aside>
+    <main class="workspace">
+        <header class="page-heading">
+            <div>
+                <h1>@title</h1>
+                @if(Model.Section == "flights")
+                {
+                    <time class="today" datetime="@now.ToString("yyyy-MM-dd")">@now.ToString("d MMMM yyyy", System.Globalization.CultureInfo.GetCultureInfo("ru-RU"))</time>
+                }
+            </div>
+            @if(Model.Section == "flights" && role == StaffAccess.Dispatcher)
+            {
+                var addUrl = Url.Action("Index", new { section = "flights", departureDate = Model.DepartureDate?.ToString("yyyy-MM-dd"), statusFilter = Model.StatusFilter, flightNumber = Model.FlightNumber }) + "#editor";
+                <a class="button" href="@addUrl"><svg class="icon" aria-hidden="true"><use href="#i-add"></use></svg>Добавить рейс</a>
+            }
+        </header>
+
 @if(Model.Error!=null){<div class="notice error" role="alert">@Model.Error</div>}
 @if(Model.Message!=null){<div class="notice" role="status">@Model.Message</div>}
-@if(Model.Section=="flights"){
-    <p class="muted">Расписание рейсов и назначение воздушных судов.</p>
-    <div class="table"><table><thead><tr><th>Рейс</th><th>Маршрут</th><th>Самолёт</th><th>Вылет</th><th>Прилёт</th><th>Статус</th><th>Действия</th></tr></thead><tbody>
-    @foreach(var f in s.Flights.OrderBy(f=>f.Departure)){<tr><td>@f.Number</td><td>@Airport(f.OriginId) → @Airport(f.DestinationId)</td><td>@s.Airplanes.First(a=>a.Id==f.AirplaneId).Registration</td><td>@f.Departure.ToString("dd.MM.yyyy HH:mm")</td><td>@f.Arrival.ToString("dd.MM.yyyy HH:mm")</td><td>@Workspace.FlightLabels[(int)f.Status]</td><td class="actions">@if(canFlights){<a href="/flights?edit=@f.Id#editor">Изменить</a><form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="flights"/><input type="hidden" name="Id" value="@f.Id"/><button name="operation" value="delete-flight" class="link danger">Удалить</button></form>}</td></tr>}
-    </tbody></table></div>
-    if(canFlights){
-    var edit=s.Flights.FirstOrDefault(f=>f.Id==Model.EditId);
-    <section id="editor"><h2>@(edit==null?"Добавить рейс":"Изменить рейс")</h2><form action="/operate" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="flights"/><input type="hidden" name="Id" value="@edit?.Id"/>
-    <label>Номер рейса<input name="Number" required maxlength="150" value="@V("Number",edit?.Number)"/></label>
-    <label>Авиакомпания<select name="AirlineId">@foreach(var a in s.Airlines){<option value="@a.Id" selected="@(V("AirlineId",edit?.AirlineId)==a.Id.ToString())">@a.Name</option>}</select></label>
-    <label>Отправление<select name="OriginId">@foreach(var a in s.Airports){<option value="@a.Id" selected="@(V("OriginId",edit?.OriginId)==a.Id.ToString())">@a.Iata — @a.City</option>}</select></label>
-    <label>Назначение<select name="DestinationId">@foreach(var a in s.Airports){<option value="@a.Id" selected="@(V("DestinationId",edit?.DestinationId??2)==a.Id.ToString())">@a.Iata — @a.City</option>}</select></label>
-    <label>Самолёт<select name="AirplaneId">@foreach(var a in s.Airplanes){<option value="@a.Id" selected="@(V("AirplaneId",edit?.AirplaneId)==a.Id.ToString())">@a.Registration — @a.Capacity мест</option>}</select></label>
-    <label>Вылет<input type="datetime-local" name="Departure" required value="@V("Departure",(edit?.Departure??DateTime.Now.AddDays(3)).ToString("yyyy-MM-ddTHH:mm"))"/></label>
-    <label>Прилёт<input type="datetime-local" name="Arrival" required value="@V("Arrival",(edit?.Arrival??DateTime.Now.AddDays(3).AddHours(2)).ToString("yyyy-MM-ddTHH:mm"))"/></label>
-    <label>Статус<select name="Status">@for(int i=0;i<Workspace.FlightLabels.Length;i++){<option value="@i" selected="@(V("Status",(int)(edit?.Status??FlightStatus.Scheduled))==i.ToString())">@Workspace.FlightLabels[i]</option>}</select></label>
-    <div class="submit"><button name="operation" value="save-flight">Сохранить рейс</button><a href="/flights">Сбросить</a></div></form></section>
-}
-}
+@if(Model.Section=="flights"){await Html.RenderPartialAsync("_Flights",Model);}
 @if(Model.Section=="passengers"){
     <div class="table"><table><thead><tr><th>ФИО</th><th>Документ</th><th>Контакт</th><th>Действия</th></tr></thead><tbody>
-    @foreach(var p in s.Passengers){<tr><td>@p.FullName</td><td>@p.Passport</td><td>@p.Contact</td><td class="actions"><a href="/passengers?edit=@p.Id#editor">Изменить</a><form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="passengers"/><input type="hidden" name="Id" value="@p.Id"/><button name="operation" value="delete-passenger" class="link danger">Удалить</button></form></td></tr>}
+    @foreach(var p in s.Passengers){<tr class="@(p.Id==Model.EditId?"selected-row":null)"><td class="entity-name">@p.FullName</td><td>@p.Passport</td><td>@p.Contact</td><td class="actions"><a href="/passengers?edit=@p.Id#editor">Изменить</a><form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="passengers"/><input type="hidden" name="Id" value="@p.Id"/><button name="operation" value="delete-passenger" class="link danger">Удалить</button></form></td></tr>}
+    @if(s.Passengers.Count==0){<tr><td class="empty" colspan="4">Пассажиров пока нет.</td></tr>}
     </tbody></table></div>
     var edit=s.Passengers.FirstOrDefault(p=>p.Id==Model.EditId);
     <section id="editor"><h2>@(edit==null?"Добавить пассажира":"Изменить пассажира")</h2><form action="/operate" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="passengers"/><input type="hidden" name="Id" value="@edit?.Id"/>
     <label>ФИО<input name="FullName" required maxlength="150" value="@V("FullName",edit?.FullName)"/></label><label>Документ<input name="Passport" required maxlength="150" value="@V("Passport",edit?.Passport)"/></label><label>Контакт<input name="Contact" maxlength="150" value="@V("Contact",edit?.Contact)"/></label><div class="submit"><button name="operation" value="save-passenger">Сохранить пассажира</button><a href="/passengers">Сбросить</a></div></form></section>
 }
 @if(Model.Section=="tickets"){
-    <div class="table"><table><thead><tr><th>Билет</th><th>Рейс</th><th>Пассажир</th><th>Место</th><th>Класс</th><th>Статус</th><th>Действия</th></tr></thead><tbody>
-    @foreach(var t in s.Tickets){<tr><td>@t.Number</td><td>@Flight(t.FlightId)</td><td>@Person(t.PassengerId)</td><td>@(t.Seat==0?"Не назначено":t.Seat.ToString())</td><td>@Workspace.Classes[(int)t.Class]</td><td><span class="badge">@Workspace.TicketLabels[(int)t.Status]</span></td><td class="actions">@if(canTickets){<a href="/tickets?edit=@t.Id#editor">Изменить</a>@if(t.Status!=TicketStatus.Cancelled){<form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="tickets"/><input type="hidden" name="Id" value="@t.Id"/><button name="operation" value="cancel-ticket" class="link danger">Отменить</button></form>}}</td></tr>}
+    <div class="table"><table><thead><tr><th>Билет</th><th>Рейс</th><th>Пассажир</th><th>Место</th><th>Класс</th><th>Статус</th>@if(canTickets){<th>Действия</th>}</tr></thead><tbody>
+    @foreach(var t in s.Tickets){<tr class="@(t.Id==Model.EditId?"selected-row":null)"><td class="identifier">@t.Number</td><td>@Flight(t.FlightId)</td><td>@Person(t.PassengerId)</td><td>@(t.Seat==0?"Не назначено":t.Seat.ToString())</td><td>@Workspace.Classes[(int)t.Class]</td><td><span class="badge status-@t.Status.ToString().ToLowerInvariant()">@Workspace.TicketLabels[(int)t.Status]</span></td>@if(canTickets){<td class="actions"><a href="/tickets?edit=@t.Id#editor">Изменить</a>@if(t.Status!=TicketStatus.Cancelled){<form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="tickets"/><input type="hidden" name="Id" value="@t.Id"/><button name="operation" value="cancel-ticket" class="link danger">Отменить</button></form>}</td>}</tr>}
+    @if(s.Tickets.Count==0){<tr><td class="empty" colspan="@(canTickets?7:6)">Билетов пока нет.</td></tr>}
     </tbody></table></div>
     if(canTickets){
     var edit=s.Tickets.FirstOrDefault(t=>t.Id==Model.EditId);
     <section id="editor"><h2>@(edit==null?"Оформить авиабилет":"Изменить место и класс")</h2><form action="/operate" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="tickets"/><input type="hidden" name="Id" value="@edit?.Id"/>
-    @if(edit==null){<label>Рейс<select name="FlightId" required>@foreach(var f in s.Flights.Where(f=>f.Departure>DateTime.Now && f.Status is FlightStatus.Scheduled or FlightStatus.Delayed)){<option value="@f.Id" selected="@(V("FlightId")==f.Id.ToString())">@f.Number — @f.Departure.ToString("dd.MM.yyyy HH:mm")</option>}</select></label><label>Пассажир<select name="PassengerId" required>@foreach(var p in s.Passengers){<option value="@p.Id" selected="@(V("PassengerId")==p.Id.ToString())">@p.FullName</option>}</select></label>}
+    @if(edit==null){<label>Рейс<select name="FlightId" required>@foreach(var f in s.Flights.Where(f=>upcoming.Contains(f.Id))){<option value="@f.Id" selected="@(V("FlightId")==f.Id.ToString())">@f.Number — @f.Departure.ToString("dd.MM.yyyy HH:mm")</option>}</select></label><label>Пассажир<select name="PassengerId" required>@foreach(var p in s.Passengers){<option value="@p.Id" selected="@(V("PassengerId")==p.Id.ToString())">@p.FullName</option>}</select></label>}
     <label>Место (необязательно)<input name="Seat" type="number" min="1" max="1000" value="@V("Seat",edit?.Seat>0?edit.Seat:null)"/></label><label>Класс<select name="Class">@for(int i=0;i<Workspace.Classes.Length;i++){<option value="@i" selected="@(V("Class",(int)(edit?.Class??ServiceClass.Economy))==i.ToString())">@Workspace.Classes[i]</option>}</select></label><div class="submit"><button name="operation" value="@(edit==null?"issue-ticket":"change-ticket")">@(edit==null?"Оформить билет":"Сохранить изменения")</button><a href="/tickets">Сбросить</a></div></form></section>
 }
 }
-@if(Model.Section=="registrations"){
-    <form method="get" class="filter"><label>Список пассажиров рейса<select name="flight"><option value="">Все рейсы</option>@foreach(var f in s.Flights){<option value="@f.Id" selected="@(Model.FlightFilter==f.Id)">@f.Number — @f.Departure.ToString("dd.MM.yyyy")</option>}</select></label><button>Показать</button></form>
-    <div class="table"><table><thead><tr><th>Рейс</th><th>Пассажир</th><th>Место</th><th>Багаж</th><th>Бирки</th><th>Талон</th><th>Время регистрации</th><th>Документ</th></tr></thead><tbody>
-    @foreach(var r in s.Registrations){var t=s.Tickets.First(t=>t.Id==r.TicketId);if(Model.FlightFilter!=null && Model.FlightFilter!=t.FlightId){continue;}<tr><td>@Flight(t.FlightId)</td><td>@Person(t.PassengerId)</td><td>@(t.Seat==0?"Не назначено":t.Seat.ToString())</td><td>@r.BaggageWeight кг / @r.BaggageCount</td><td>@string.Join(", ",r.BaggageTags??[])</td><td>@r.BoardingPass</td><td>@r.RegisteredAt.ToString("dd.MM.yyyy HH:mm")</td><td><a href="/boarding-pass/@r.Id" target="_blank" rel="noopener">Открыть</a> · <a href="/boarding-pass/@r.Id?download=true">Скачать TXT</a></td></tr>}
-    </tbody></table></div>
-    <section><h2>Зарегистрировать пассажира</h2><p class="muted">Сверьте документ пассажира с билетом перед подтверждением.</p><form action="/operate" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="registrations"/><label>Активный билет<select name="TicketId" required>@foreach(var t in s.Tickets.Where(t=>t.Status==TicketStatus.Active)){<option value="@t.Id" selected="@(V("TicketId")==t.Id.ToString())">@t.Number — @Person(t.PassengerId), @Flight(t.FlightId)</option>}</select></label><label>Документ пассажира<input name="Passport" required maxlength="150" value="@V("Passport")"/></label><label>Вес багажа, кг<input name="BaggageWeight" type="number" min="0" step="0.1" value="@V("BaggageWeight",0)"/></label><label>Количество мест багажа<input name="BaggageCount" type="number" min="0" value="@V("BaggageCount",0)"/></label><div class="submit"><button name="operation" value="register">Подтвердить регистрацию</button></div></form></section>
-}
+@if(Model.Section=="registrations"){await Html.RenderPartialAsync("_Registrations",Model);}
 @if(Model.Section=="airplanes"){
-    <div class="table"><table><thead><tr><th>Бортовой номер</th><th>Модель</th><th>Мест</th><th>Авиакомпания</th><th>Действия</th></tr></thead><tbody>@foreach(var a in s.Airplanes){<tr><td>@a.Registration</td><td>@a.Model</td><td>@a.Capacity</td><td>@s.Airlines.First(l=>l.Id==a.AirlineId).Name</td><td class="actions">@if(canPlanes){<a href="/airplanes?edit=@a.Id#editor">Изменить</a><form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="airplanes"/><input type="hidden" name="Id" value="@a.Id"/><button name="operation" value="delete-airplane" class="link danger">Удалить</button></form>}</td></tr>}</tbody></table></div>
+    <div class="table"><table><thead><tr><th>Бортовой номер</th><th>Модель</th><th>Мест</th><th>Авиакомпания</th>@if(canPlanes){<th>Действия</th>}</tr></thead><tbody>@foreach(var a in s.Airplanes){<tr class="@(a.Id==Model.EditId?"selected-row":null)"><td class="identifier">@a.Registration</td><td>@a.Model</td><td>@a.Capacity</td><td>@s.Airlines.First(l=>l.Id==a.AirlineId).Name</td>@if(canPlanes){<td class="actions"><a href="/airplanes?edit=@a.Id#editor">Изменить</a><form action="/operate" method="post">@Html.AntiForgeryToken()<input type="hidden" name="section" value="airplanes"/><input type="hidden" name="Id" value="@a.Id"/><button name="operation" value="delete-airplane" class="link danger">Удалить</button></form></td>}</tr>}</tbody></table></div>
     if(canPlanes){
     var edit=s.Airplanes.FirstOrDefault(a=>a.Id==Model.EditId);
     <section id="editor"><h2>@(edit==null?"Добавить самолёт":"Изменить самолёт")</h2><form action="/operate" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="airplanes"/><input type="hidden" name="Id" value="@edit?.Id"/><label>Бортовой номер<input name="Registration" required maxlength="150" value="@V("Registration",edit?.Registration)"/></label><label>Модель<input name="Model" required maxlength="150" value="@V("Model",edit?.Model)"/></label><label>Вместимость<input type="number" min="1" max="1000" name="Capacity" required value="@V("Capacity",edit?.Capacity??100)"/></label><label>Авиакомпания<select name="AirlineId">@foreach(var a in s.Airlines){<option value="@a.Id" selected="@(V("AirlineId",edit?.AirlineId)==a.Id.ToString())">@a.Name</option>}</select></label><div class="submit"><button name="operation" value="save-airplane">Сохранить самолёт</button><a href="/airplanes">Сбросить</a></div></form></section>
@@ -70,4 +97,7 @@
 }
 @if(Model.Section=="references"){await Html.RenderPartialAsync("_Catalog",Model);}
 @if(Model.Section=="maintenance"){await Html.RenderPartialAsync("_Maintenance",Model);}
-</main><footer>Операционный центр аэропорта</footer></div></div></body></html>
+</main>
+</div>
+</body>
+</html>
