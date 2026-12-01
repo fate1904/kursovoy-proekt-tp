@@ -14,8 +14,45 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         return value;
     }
     private static bool Live(Ticket t) => t.Status != TicketStatus.Cancelled;
-    private void Upcoming(Flight f) => Require(f.Departure > Now &&
-        f.Status is FlightStatus.Scheduled or FlightStatus.Delayed, "Рейс уже начался, завершён или отменён.");
+    public static bool IsUpcoming(Flight flight, DateTime now) =>
+        flight.Departure > now && flight.Status is FlightStatus.Scheduled or FlightStatus.Delayed;
+    private void Upcoming(Flight f) => Require(IsUpcoming(f, Now), "Рейс уже начался, завершён или отменён.");
+
+    private static ServiceClass SeatClass(int seat, int capacity)
+    {
+        int first = capacity < 2 ? 0 : Math.Max(1, capacity / 10);
+        int business = capacity < 3 ? first : Math.Max(first + 1, capacity / 4);
+        return seat <= first ? ServiceClass.First : seat <= business ? ServiceClass.Business : ServiceClass.Economy;
+    }
+
+    private static bool HasClassCapacity(IEnumerable<Ticket> tickets, int capacity, ServiceClass cls)
+    {
+        var occupied = tickets.Where(t => t.Seat > 0).Select(t => t.Seat).ToHashSet();
+        int free = Enumerable.Range(1, capacity).Count(seat => !occupied.Contains(seat) && SeatClass(seat, capacity) == cls);
+        return tickets.Count(t => t.Seat == 0 && t.Class == cls) <= free;
+    }
+
+    private static bool HasCapacity(IReadOnlyCollection<Ticket> tickets, int capacity)
+    {
+        if (tickets.Count > capacity || tickets.Any(t => t.Seat > capacity))
+            return false;
+
+        return Enum.GetValues<ServiceClass>().All(cls => HasClassCapacity(tickets, capacity, cls));
+    }
+
+    internal static void CancelFlightTickets(AirportState state, IReadOnlySet<int> flightIds)
+    {
+        var ticketIds = new HashSet<int>();
+        for (int i = 0; i < state.Tickets.Count; i++)
+        {
+            var ticket = state.Tickets[i];
+            if (!flightIds.Contains(ticket.FlightId))
+                continue;
+            ticketIds.Add(ticket.Id);
+            state.Tickets[i] = ticket with { Status = TicketStatus.Cancelled };
+        }
+        state.Registrations.RemoveAll(r => ticketIds.Contains(r.TicketId));
+    }
     private static bool Available(AirportState s, int plane, DateTime from, DateTime to, int? except = null) =>
         !s.Flights.Any(f => f.Id != except && f.AirplaneId == plane && f.Status != FlightStatus.Cancelled &&
             from < f.Arrival && to > f.Departure) && !s.Maintenance.Any(m=>m.AirplaneId==plane &&
@@ -32,11 +69,22 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         registration = Text(registration,"Бортовой номер").ToUpperInvariant(); model = Text(model,"Модель");
         Require(capacity is > 0 and <= 1000,"Вместимость должна быть от 1 до 1000.");
         Find(s.Airlines,a=>a.Id==airlineId,"Авиакомпания");
-        if (id.HasValue) Find(s.Airplanes,a=>a.Id==id,"Самолёт");
+        if (id.HasValue)
+        {
+            var current = Find(s.Airplanes, a => a.Id == id, "Самолёт");
+            if (capacity != current.Capacity)
+            {
+                var flightIds = s.Flights.Where(f => f.AirplaneId == id).Select(f => f.Id).ToHashSet();
+                var ticketsByFlight = s.Tickets.Where(t => flightIds.Contains(t.FlightId) && Live(t))
+                    .GroupBy(t => t.FlightId);
+                Require(ticketsByFlight.All(group =>
+                    HasCapacity(group.ToArray(), capacity) &&
+                    group.All(t => t.Seat == 0 || SeatClass(t.Seat, current.Capacity) == SeatClass(t.Seat, capacity))),
+                    "Новая вместимость не сохраняет места и классы действующих билетов.");
+            }
+        }
         Require(!s.Airplanes.Any(a=>a.Id!=id && a.Registration==registration),"Бортовой номер уже используется.");
         Require(!s.Flights.Any(f=>f.AirplaneId==id && f.AirlineId!=airlineId),"У самолёта есть рейсы другой авиакомпании.");
-        var flightIds = s.Flights.Where(f=>f.AirplaneId==id).Select(f=>f.Id).ToHashSet();
-        Require(!s.Tickets.Any(t=>flightIds.Contains(t.FlightId)&&Live(t)&&t.Seat>capacity),"Новая вместимость исключает уже проданные места.");
         var a = new Airplane(id ?? s.NextId++,registration,model,capacity,airlineId);
         s.Airplanes.RemoveAll(x=>x.Id==a.Id);s.Airplanes.Add(a);return a;
     });
@@ -58,18 +106,39 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         Require(airplane.AirlineId==airline,"Самолёт принадлежит другой авиакомпании.");
         Require(origin!=destination,"Аэропорты отправления и назначения должны различаться.");
         Require(arrival>departure,"Прилёт должен быть позже вылета.");
+        var now = Now;
+        Require(status != FlightStatus.InProgress || departure <= now, "Рейс ещё не вылетел.");
+        Require(status != FlightStatus.Completed || arrival <= now, "Время прилёта ещё не наступило.");
         if (id.HasValue)
         {
             var old=Find(s.Flights,f=>f.Id==id,"Рейс");
-            bool structural=old.AirplaneId!=plane || old.OriginId!=origin || old.DestinationId!=destination ||
-                old.Departure!=departure || old.Arrival!=arrival || old.Number!=number || old.AirlineId!=airline;
-            Require(!structural || !s.Tickets.Any(t=>t.FlightId==id && Live(t)),"Параметры рейса с действующими билетами менять нельзя; можно изменить статус.");
+            bool scheduleChanged = old.Departure != departure || old.Arrival != arrival;
+            if (s.Tickets.Any(t => t.FlightId == id && Live(t)))
+            {
+                Require(old.AirplaneId == plane && old.OriginId == origin && old.DestinationId == destination &&
+                    old.Number == number && old.AirlineId == airline,
+                    "Номер, маршрут, авиакомпанию и самолёт рейса с действующими билетами менять нельзя.");
+                Require(!scheduleChanged || (status == FlightStatus.Delayed &&
+                    old.Status is FlightStatus.Scheduled or FlightStatus.Delayed && departure > now),
+                    "Чтобы перенести рейс с действующими билетами, выберите статус «Задержан» и укажите будущее время вылета.");
+            }
+            Require(old.Status != FlightStatus.Cancelled || status == FlightStatus.Cancelled ||
+                (status is FlightStatus.Scheduled or FlightStatus.Delayed && departure > now),
+                "Отменённый рейс можно вернуть только в предстоящее расписание.");
+            Require(old.Status != FlightStatus.Completed || old.Arrival > now || status == FlightStatus.Completed,
+                "Нельзя изменить статус завершённого рейса.");
+            Require(old.Status != FlightStatus.InProgress || old.Departure > now ||
+                status is FlightStatus.InProgress or FlightStatus.Completed,
+                "Рейс уже выполняется. Его можно только завершить.");
         }
-        else Require(departure>Now,"Новый рейс должен быть предстоящим.");
+        else Require(departure>now,"Новый рейс должен быть предстоящим.");
         Require(!s.Flights.Any(f=>f.Id!=id && f.Number==number && f.Departure.Date==departure.Date),"Рейс с таким номером на эту дату уже существует.");
         Require(status==FlightStatus.Cancelled || Available(s,plane,departure,arrival,id),"Самолёт занят другим рейсом в этот период.");
         var flight=new Flight(id??s.NextId++,number,airline,origin,destination,plane,departure,arrival,status);
-        s.Flights.RemoveAll(f=>f.Id==flight.Id);s.Flights.Add(flight);return flight;
+        s.Flights.RemoveAll(f=>f.Id==flight.Id);s.Flights.Add(flight);
+        if (status == FlightStatus.Cancelled)
+            CancelFlightTickets(s, new HashSet<int> { flight.Id });
+        return flight;
     });
     public void DeleteFlight(int id) => repository.Update(s =>
     {
@@ -93,34 +162,43 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         Require(!s.Tickets.Any(t=>t.PassengerId==id),"У пассажира есть билеты; удаление запрещено.");
         return s.Passengers.RemoveAll(p=>p.Id==id);
     });
-    private void CheckSeat(AirportState s, Flight flight, int passenger, int? seat, ServiceClass cls, int? except=null)
+    private void CheckTicket(AirportState s, Ticket candidate, bool issuing)
     {
-        Upcoming(flight);Find(s.Passengers,p=>p.Id==passenger,"Пассажир");
+        var flight = Find(s.Flights, f => f.Id == candidate.FlightId, "Рейс");
+        var (seat, cls) = (candidate.Seat, candidate.Class);
+        Upcoming(flight);Find(s.Passengers,p=>p.Id==candidate.PassengerId,"Пассажир");
         var plane=Find(s.Airplanes,a=>a.Id==flight.AirplaneId,"Самолёт");
-        Require(seat==null || seat>0 && seat<=plane.Capacity,"Номер места выходит за вместимость самолёта.");
-        Require(s.Tickets.Count(t=>t.Id!=except && t.FlightId==flight.Id && Live(t))<plane.Capacity,"На рейсе нет свободных мест.");
         Require(Enum.IsDefined(cls),"Неизвестный класс обслуживания.");
-        Require(seat==null || !s.Tickets.Any(t=>t.Id!=except && t.FlightId==flight.Id && Live(t) && t.Seat==seat),"Выбранное место занято.");
-        Require(!s.Tickets.Any(t=>t.Id!=except && t.FlightId==flight.Id && Live(t) && t.PassengerId==passenger),"У пассажира уже есть действующий билет на этот рейс.");
+        Require(seat>=0 && seat<=plane.Capacity,"Номер места выходит за вместимость самолёта.");
+        Require(seat==0 || SeatClass(seat, plane.Capacity)==cls,"Выбранное место не относится к указанному классу.");
+        var tickets = s.Tickets.Where(t => t.Id != candidate.Id && t.FlightId == flight.Id && Live(t)).ToList();
+        Require(seat==0 || tickets.All(t => t.Seat != seat),"Выбранное место занято.");
+        Require(tickets.All(t => t.PassengerId != candidate.PassengerId),"У пассажира уже есть действующий билет на этот рейс.");
+        tickets.Add(candidate);
+        Require(!issuing || tickets.Count <= plane.Capacity, "На рейсе нет свободных мест.");
+        Require(HasClassCapacity(tickets, plane.Capacity, cls),"Нет свободных мест для билетов выбранного класса.");
     }
     public Ticket IssueTicket(int flightId,int passengerId,int? seat,ServiceClass cls) => repository.Update(s =>
     {
-        var flight=Find(s.Flights,f=>f.Id==flightId,"Рейс");CheckSeat(s,flight,passengerId,seat,cls);
+        Require(seat != 0, "Номер места должен быть положительным.");
         int id=s.NextId++;var ticket=new Ticket(id,$"T{id:000000}",flightId,passengerId,seat??0,cls,TicketStatus.Active);
+        CheckTicket(s, ticket, issuing: true);
         s.Tickets.Add(ticket);return ticket;
     });
     public Ticket ChangeTicket(int id,int? seat,ServiceClass cls) => repository.Update(s =>
     {
         var ticket=Find(s.Tickets,t=>t.Id==id,"Билет");
         Require(ticket.Status==TicketStatus.Active,"Можно изменить только активный незарегистрированный билет.");
-        var flight=Find(s.Flights,f=>f.Id==ticket.FlightId,"Рейс");CheckSeat(s,flight,ticket.PassengerId,seat,cls,id);
-        var changed=ticket with {Seat=seat??0,Class=cls};s.Tickets[s.Tickets.IndexOf(ticket)]=changed;return changed;
+        Require(seat != 0, "Номер места должен быть положительным.");
+        var changed=ticket with {Seat=seat??0,Class=cls};
+        CheckTicket(s, changed, issuing: false);
+        s.Tickets[s.Tickets.IndexOf(ticket)]=changed;return changed;
     });
     public void CancelTicket(int id) => repository.Update(s =>
     {
         var ticket=Find(s.Tickets,t=>t.Id==id,"Билет");var flight=Find(s.Flights,f=>f.Id==ticket.FlightId,"Рейс");
         Require(ticket.Status!=TicketStatus.Cancelled,"Билет уже отменён.");
-        Require(flight.Departure>Now,"Нельзя отменить билет после вылета.");
+        Upcoming(flight);
         s.Tickets[s.Tickets.IndexOf(ticket)]=ticket with {Status=TicketStatus.Cancelled};
         // Registration and boarding pass become invalid in the same saved operation.
         return s.Registrations.RemoveAll(r=>r.TicketId==id);
@@ -141,8 +219,7 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
         if(seat==0)
         {
             var occupied=s.Tickets.Where(t=>t.FlightId==flight.Id && Live(t)).Select(t=>t.Seat).ToHashSet();
-            int first=Math.Max(1,plane.Capacity/10),business=Math.Max(first,plane.Capacity/4);
-            seat=Enumerable.Range(1,plane.Capacity).FirstOrDefault(n=>!occupied.Contains(n) && (ticket.Class switch {ServiceClass.First=>n<=first,ServiceClass.Business=>n>first&&n<=business,_=>n>business}));
+            seat=Enumerable.Range(1,plane.Capacity).FirstOrDefault(n=>!occupied.Contains(n) && SeatClass(n,plane.Capacity)==ticket.Class);
             Require(seat>0,"Нет свободных мест в выбранном классе.");
         }
         int id=s.NextId++;

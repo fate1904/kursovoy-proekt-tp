@@ -7,6 +7,10 @@ public sealed class Workspace
     public required AirportState State { get; init; }
     public int? EditId { get; init; }
     public int? FlightFilter { get; init; }
+    public string TicketSearch { get; init; } = "";
+    public DateOnly? DepartureDate { get; init; }
+    public FlightStatus? StatusFilter { get; init; }
+    public string FlightNumber { get; init; } = "";
     public string? Error { get; init; }
     public string? Message { get; init; }
     public IFormCollection? Posted { get; init; }

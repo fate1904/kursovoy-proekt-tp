@@ -4,9 +4,20 @@ public static class DemoData
 {
     public static void Initialize(JsonRepository repository, DateTime now)
     {
-        if (repository.Read().Airports.Count != 0)
+        var old = repository.Read();
+        if (old.Airports.Count != 0)
         {
-            var old=repository.Read();
+            var cancelledFlights = old.Flights.Where(f => f.Status == FlightStatus.Cancelled).Select(f => f.Id).ToHashSet();
+            var cancelledTickets = old.Tickets.Where(t => cancelledFlights.Contains(t.FlightId)).ToArray();
+            if (cancelledTickets.Any(t => t.Status != TicketStatus.Cancelled) ||
+                old.Registrations.Any(r => cancelledTickets.Any(t => t.Id == r.TicketId)))
+            {
+                repository.Update(s =>
+                {
+                    AirportService.CancelFlightTickets(s, cancelledFlights);
+                    return true;
+                });
+            }
             if(old.Airlines.Any(a=>a.Name=="Учебные авиалинии") || old.Airplanes.Any(a=>a.Model.StartsWith("Учебный самолёт")) || old.Passengers.Any(p=>p.Passport=="DEMO000001"))
                 repository.Update(s=>{
                     s.Airlines=s.Airlines.Select(a=>a.Name=="Учебные авиалинии"?a with{Name="АэроЛайн"}:a).ToList();

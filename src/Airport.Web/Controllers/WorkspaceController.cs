@@ -13,16 +13,19 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
     private static readonly string[] Sections=["flights","passengers","tickets","registrations","airplanes","references","maintenance"];
     [HttpGet("/")]
     [HttpGet("/{section}")]
-    public IActionResult Index(string? section=null,int? edit=null,int? flight=null,string? message=null)
+    public IActionResult Index(string? section=null,int? edit=null,int? flight=null,string? message=null,string? ticketSearch=null,
+        DateOnly? departureDate=null,FlightStatus? statusFilter=null,string? flightNumber=null)
     {
         string role=StaffAccess.Role(User);section??=StaffAccess.Home(role);
         if(!Sections.Contains(section))return NotFound();
         if(!StaffAccess.View(role,section))return Forbid();
         if(edit!=null && (section=="flights"&&role!=StaffAccess.Dispatcher || section=="airplanes"&&role!=StaffAccess.Technician || section=="tickets"&&role!=StaffAccess.Cashier))return Forbid();
-        return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=edit,FlightFilter=flight,Message=message});
+        return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=edit,FlightFilter=flight,
+            Message=message,TicketSearch=ticketSearch?.Trim()??"",DepartureDate=departureDate,
+            StatusFilter=statusFilter,FlightNumber=flightNumber?.Trim()??""});
     }
     [HttpPost("/operate")]
-    public IActionResult Operate()
+    public IActionResult Operate([FromQuery] DateOnly? departureDate, [FromQuery] FlightStatus? statusFilter, [FromQuery] string? flightNumber)
     {
         var f=Request.Form;string section=f["section"].ToString();
         if(!Sections.Contains(section))return BadRequest();
@@ -33,6 +36,8 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         int? Seat()=>string.IsNullOrWhiteSpace(Text("Seat"))?null:Number("Seat");
         decimal Weight()=>string.IsNullOrWhiteSpace(Text("BaggageWeight"))?0:decimal.TryParse(Text("BaggageWeight").Replace(',','.'),NumberStyles.Number,CultureInfo.InvariantCulture,out var w)?w:throw new BusinessException("Укажите вес багажа.");
         int? id=int.TryParse(Text("Id"),out int parsed)?parsed:null;
+        int? flightFilter = section=="registrations" && int.TryParse(Text("flight"), out int selectedFlight)
+            ? selectedFlight : null;
         int RequiredId()=>id??throw new BusinessException("Запись не выбрана.");
         DateTime Date(string key)=>DateTime.TryParseExact(Text(key),"yyyy-MM-ddTHH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out var date)?date:throw new BusinessException("Укажите дату и время.");
         try
@@ -40,7 +45,11 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
             string message="Изменения сохранены.";
             switch(Text("operation"))
             {
-                case "save-flight": service.SaveFlight(id,Text("Number"),Number("AirlineId"),Number("OriginId"),Number("DestinationId"),Number("AirplaneId"),Date("Departure"),Date("Arrival"),(FlightStatus)Number("Status"));break;
+                case "save-flight":
+                    var flight = service.SaveFlight(id,Text("Number"),Number("AirlineId"),Number("OriginId"),Number("DestinationId"),Number("AirplaneId"),Date("Departure"),Date("Arrival"),(FlightStatus)Number("Status"));
+                    if (flight.Status == FlightStatus.Cancelled)
+                        message = "Рейс отменён. Его билеты и посадочные талоны аннулированы.";
+                    break;
                 case "delete-flight":service.DeleteFlight(RequiredId());break;
                 case "save-passenger":service.SavePassenger(id,Text("FullName"),Text("Passport"),Text("Contact"));break;
                 case "delete-passenger":service.DeletePassenger(RequiredId());break;
@@ -59,12 +68,15 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
                 case "delete-maintenance":catalog.DeleteMaintenance(RequiredId());break;
                 default:return BadRequest();
             }
-            return RedirectToAction(nameof(Index),new {section,message});
+            return RedirectToAction(nameof(Index),new {section,message,flight=flightFilter,
+                departureDate=departureDate?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),statusFilter,flightNumber});
         }
         catch(BusinessException ex)
         {
             Response.StatusCode=400;
-            return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=id,Posted=f,Error=ex.Message});
+            return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=id,Posted=f,Error=ex.Message,
+                FlightFilter=flightFilter,TicketSearch=Text("ticketSearch").Trim(),DepartureDate=departureDate,
+                StatusFilter=statusFilter,FlightNumber=flightNumber?.Trim()??""});
         }
     }
     [HttpGet("/boarding-pass/{id:int}")]
@@ -73,7 +85,10 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(StaffAccess.Role(User)!=StaffAccess.Registrar)return Forbid();
         var s=service.Snapshot();var r=s.Registrations.FirstOrDefault(r=>r.Id==id);
         if(r==null)return NotFound("Действующая регистрация не найдена.");
-        var t=s.Tickets.First(t=>t.Id==r.TicketId);var f=s.Flights.First(f=>f.Id==t.FlightId);var p=s.Passengers.First(p=>p.Id==t.PassengerId);
+        var t=s.Tickets.FirstOrDefault(t=>t.Id==r.TicketId && t.Status==TicketStatus.Registered);
+        var f=t==null?null:s.Flights.FirstOrDefault(f=>f.Id==t.FlightId && f.Status!=FlightStatus.Cancelled);
+        if(t==null || f==null)return NotFound("Действующая регистрация не найдена.");
+        var p=s.Passengers.First(p=>p.Id==t.PassengerId);
         string text=$"ПОСАДОЧНЫЙ ТАЛОН\n{r.BoardingPass}\nПассажир: {p.FullName}\nРейс: {f.Number}\nВылет: {f.Departure:dd.MM.yyyy HH:mm}\nМесто: {t.Seat}\nКласс: {Workspace.Classes[(int)t.Class]}\nРегистрация: {r.RegisteredAt:g}";
         text+=$"\nБагаж: {r.BaggageWeight} кг, мест: {r.BaggageCount}\nБирки: {string.Join(", ",r.BaggageTags??[])}";
         return download?File(Encoding.UTF8.GetBytes(text),"text/plain; charset=utf-8",r.BoardingPass+".txt"):Content(text,"text/plain; charset=utf-8");
