@@ -1,0 +1,11 @@
+[
+  {
+    "Name": "Airport.Web",
+    "Projects": [
+      {
+        "Path": "src\\Airport.Web\\Airport.Web.csproj",
+        "Action": "Start"
+      }
+    ]
+  }
+]
