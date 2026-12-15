@@ -23,8 +23,8 @@
             <form action="/login" method="post">
                 @Html.AntiForgeryToken()
                 <input type="hidden" name="returnUrl" value="@ViewData["ReturnUrl"]"/>
-                <label>Логин<input name="login" value="@ViewData["Login"]" required autocomplete="username" maxlength="100" autofocus/></label>
-                <label>Пароль<input type="password" name="password" required autocomplete="current-password" maxlength="200"/></label>
+                <label>Логин<input placeholder="Например, dispatcher" name="login" value="@ViewData["Login"]" required autocomplete="username" maxlength="100" autofocus/></label>
+                <label>Пароль<input placeholder="Пароль из файла доступа" type="password" name="password" required autocomplete="current-password" maxlength="200"/></label>
                 <button>Войти</button>
             </form>
         </section>

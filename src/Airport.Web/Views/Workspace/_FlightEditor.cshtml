@@ -18,7 +18,7 @@
             <input type="hidden" name="Id" value="@edit?.Id"/>
             <label>
                 Номер рейса
-                <input name="Number" required maxlength="150" value="@V("Number",edit?.Number)"/>
+                <input placeholder="Например, UA101" name="Number" required maxlength="150" value="@V("Number",edit?.Number)"/>
             </label>
             <label>
                 Авиакомпания
@@ -58,11 +58,13 @@
             </label>
             <label>
                 Вылет
-                <input type="datetime-local" name="Departure" required value="@V("Departure",(edit?.Departure??DateTime.Now.AddDays(3)).ToString("yyyy-MM-ddTHH:mm"))"/>
+                <input aria-describedby="flight-departure-example" type="datetime-local" name="Departure" required value="@V("Departure",(edit?.Departure??DateTime.Now.AddDays(3)).ToString("yyyy-MM-ddTHH:mm"))"/>
+                <small class="field-hint" id="flight-departure-example">Например, @(DateTime.Today.AddDays(3).ToString("dd.MM.yyyy")) 12:00</small>
             </label>
             <label>
                 Прилёт
-                <input type="datetime-local" name="Arrival" required value="@V("Arrival",(edit?.Arrival??DateTime.Now.AddDays(3).AddHours(2)).ToString("yyyy-MM-ddTHH:mm"))"/>
+                <input aria-describedby="flight-arrival-example" type="datetime-local" name="Arrival" required value="@V("Arrival",(edit?.Arrival??DateTime.Now.AddDays(3).AddHours(2)).ToString("yyyy-MM-ddTHH:mm"))"/>
+                <small class="field-hint" id="flight-arrival-example">Например, @(DateTime.Today.AddDays(3).ToString("dd.MM.yyyy")) 14:00</small>
             </label>
             <label>
                 Статус

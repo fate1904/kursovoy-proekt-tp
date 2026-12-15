@@ -110,6 +110,11 @@ input:not([type="hidden"]), select {
     color: var(--text);
     font: 400 14px/1.35 "Segoe UI", "Arial", sans-serif;
 }
+input::placeholder { color: var(--muted); opacity: 1; }
+.field-hint { color: var(--muted); font-size: 12px; font-weight: 400; }
+.editor > label { align-content: start; }
+.filter.filter-panel { align-items: start; }
+@media (min-width: 761px) { .filter-panel .filter-actions { margin-top: 25.5px; } }
 input:hover, select:hover { border-color: #8398aa; }
 .input-icon { position: relative; }
 .input-icon .icon { width: 17px; height: 17px; position: absolute; left: 10px; top: 50%; transform: translateY(-50%); pointer-events: none; color: var(--muted); }

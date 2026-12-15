@@ -51,15 +51,15 @@
         <input type="hidden" name="Id" value="@airport?.Id"/>
         <label>
             Название аэропорта
-            <input name="Name" required maxlength="150" value="@Model.Value("Name",airport?.Name)"/>
+            <input placeholder="Например, Кольцово" name="Name" required maxlength="150" value="@Model.Value("Name",airport?.Name)"/>
         </label>
         <label>
             Код аэропорта
-            <input name="Iata" required pattern="[A-Za-z]{3}" maxlength="3" value="@Model.Value("Iata",airport?.Iata)"/>
+            <input placeholder="Например, SVX" name="Iata" required pattern="[A-Za-z]{3}" maxlength="3" value="@Model.Value("Iata",airport?.Iata)"/>
         </label>
         <label>
             Город
-            <input name="City" required maxlength="150" value="@Model.Value("City",airport?.City)"/>
+            <input placeholder="Например, Екатеринбург" name="City" required maxlength="150" value="@Model.Value("City",airport?.City)"/>
         </label>
         <div class="submit">
             <button name="operation" value="save-airport">Сохранить аэропорт</button>
@@ -105,11 +105,11 @@
         <input type="hidden" name="Id" value="@airline?.Id"/>
         <label>
             Название авиакомпании
-            <input name="Name" required maxlength="150" value="@airline?.Name"/>
+            <input placeholder="Например, Северные авиалинии" name="Name" required maxlength="150" value="@airline?.Name"/>
         </label>
         <label>
             Код авиакомпании
-            <input name="Iata" required pattern="[A-Za-z0-9]{2}" maxlength="2" value="@airline?.Iata"/>
+            <input placeholder="Например, 7A" name="Iata" required pattern="[A-Za-z0-9]{2}" maxlength="2" value="@airline?.Iata"/>
         </label>
         <div class="submit">
             <button name="operation" value="save-airline">Сохранить авиакомпанию</button>

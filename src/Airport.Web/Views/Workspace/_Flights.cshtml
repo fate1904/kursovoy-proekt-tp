@@ -11,7 +11,7 @@
     string Airport(int id) => s.Airports.First(a => a.Id == id).Iata;
 }
 <form action="/flights" method="get" class="filter panel filter-panel">
-    <label>Дата вылета<input type="date" name="departureDate" value="@date"/></label>
+    <label>Дата вылета<input aria-describedby="schedule-date-example" type="date" name="departureDate" value="@date"/><small class="field-hint" id="schedule-date-example">Например, @(DateTime.Today.ToString("dd.MM.yyyy"))</small></label>
     <label>Статус
         <select name="statusFilter">
             <option value="">Все статусы</option>
