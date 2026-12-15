@@ -1,18 +1,83 @@
 @model Workspace
-@{var s=Model.State;var canFlights=StaffAccess.Role(User)==StaffAccess.Dispatcher;
-  var postUrl=Url.Action("Operate",new { departureDate=Model.DepartureDate?.ToString("yyyy-MM-dd"), statusFilter=Model.StatusFilter, flightNumber=Model.FlightNumber });
-  var listUrl=Url.Action("Index",new { section="flights",departureDate=Model.DepartureDate?.ToString("yyyy-MM-dd"), statusFilter=Model.StatusFilter, flightNumber=Model.FlightNumber });
-  string V(string key, object? fallback=null)=>Model.Value(key,fallback);}
-@if(canFlights){
-    var edit=s.Flights.FirstOrDefault(f=>f.Id==Model.EditId);
-    <section id="editor"><h2>@(edit==null?"Добавить рейс":"Изменить рейс")</h2><form action="@postUrl" method="post" class="editor">@Html.AntiForgeryToken()<input type="hidden" name="section" value="flights"/><input type="hidden" name="Id" value="@edit?.Id"/>
-    <label>Номер рейса<input name="Number" required maxlength="150" value="@V("Number",edit?.Number)"/></label>
-    <label>Авиакомпания<select name="AirlineId">@foreach(var a in s.Airlines){<option value="@a.Id" selected="@(V("AirlineId",edit?.AirlineId)==a.Id.ToString())">@a.Name</option>}</select></label>
-    <label>Отправление<select name="OriginId">@foreach(var a in s.Airports){<option value="@a.Id" selected="@(V("OriginId",edit?.OriginId)==a.Id.ToString())">@a.Iata — @a.City</option>}</select></label>
-    <label>Назначение<select name="DestinationId">@foreach(var a in s.Airports){<option value="@a.Id" selected="@(V("DestinationId",edit?.DestinationId??2)==a.Id.ToString())">@a.Iata — @a.City</option>}</select></label>
-    <label>Самолёт<select name="AirplaneId">@foreach(var a in s.Airplanes){<option value="@a.Id" selected="@(V("AirplaneId",edit?.AirplaneId)==a.Id.ToString())">@a.Registration — @a.Capacity мест</option>}</select></label>
-    <label>Вылет<input type="datetime-local" name="Departure" required value="@V("Departure",(edit?.Departure??DateTime.Now.AddDays(3)).ToString("yyyy-MM-ddTHH:mm"))"/></label>
-    <label>Прилёт<input type="datetime-local" name="Arrival" required value="@V("Arrival",(edit?.Arrival??DateTime.Now.AddDays(3).AddHours(2)).ToString("yyyy-MM-ddTHH:mm"))"/></label>
-    <label>Статус<select name="Status">@for(int i=0;i<Workspace.FlightLabels.Length;i++){<option value="@i" selected="@(V("Status",(int)(edit?.Status??FlightStatus.Scheduled))==i.ToString())">@Workspace.FlightLabels[i]</option>}</select></label>
-    <div class="submit"><span class="muted">Для переноса рейса с билетами выберите «Задержан» и укажите новое время. Отмена рейса аннулирует его билеты.</span><button name="operation" value="save-flight">Сохранить рейс</button><a href="@listUrl">Сбросить</a></div></form></section>
+@{
+    var s = Model.State;
+    var canFlights = StaffAccess.Role(User) == StaffAccess.Dispatcher;
+    var postUrl = Url.Action("Operate", new { departureDate = Model.DepartureDate?.ToString("yyyy-MM-dd"), statusFilter = Model.StatusFilter, flightNumber = Model.FlightNumber });
+    var listUrl = Url.Action("Index", new { section = "flights", departureDate = Model.DepartureDate?.ToString("yyyy-MM-dd"), statusFilter = Model.StatusFilter, flightNumber = Model.FlightNumber });
+    string V(string key, object? fallback = null) => Model.Value(key, fallback);
+}
+@if (canFlights)
+{
+    var edit = s.Flights.FirstOrDefault(f => f.Id == Model.EditId);
+    <section id="editor">
+        <h2>@(edit == null?"Добавить рейс":"Изменить рейс")</h2>
+        <p class="muted">Выберите Шереметьево (SVO) как аэропорт отправления или назначения.</p>
+        <form action="@postUrl" method="post" class="editor">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="section" value="flights"/>
+            <input type="hidden" name="Id" value="@edit?.Id"/>
+            <label>
+                Номер рейса
+                <input name="Number" required maxlength="150" value="@V("Number",edit?.Number)"/>
+            </label>
+            <label>
+                Авиакомпания
+                <select name="AirlineId">
+                    @foreach (var a in s.Airlines)
+                    {
+                        <option value="@a.Id" selected="@(V("AirlineId",edit?.AirlineId) == a.Id.ToString())">@a.Name</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Отправление
+                <select name="OriginId">
+                    @foreach (var a in s.Airports)
+                    {
+                        <option value="@a.Id" selected="@(V("OriginId", edit?.OriginId ?? s.SheremetyevoId) == a.Id.ToString())">@a.Iata — @a.Name</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Назначение
+                <select name="DestinationId">
+                    @foreach (var a in s.Airports)
+                    {
+                        <option value="@a.Id" selected="@(V("DestinationId", edit?.DestinationId ?? s.Airports.FirstOrDefault(airport => airport.Id != s.SheremetyevoId)?.Id) == a.Id.ToString())">@a.Iata — @a.Name</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Самолёт
+                <select name="AirplaneId">
+                    @foreach (var a in s.Airplanes)
+                    {
+                        <option value="@a.Id" selected="@(V("AirplaneId",edit?.AirplaneId) == a.Id.ToString())">@a.Registration — @a.Capacity мест</option>
+                    }
+                </select>
+            </label>
+            <label>
+                Вылет
+                <input type="datetime-local" name="Departure" required value="@V("Departure",(edit?.Departure??DateTime.Now.AddDays(3)).ToString("yyyy-MM-ddTHH:mm"))"/>
+            </label>
+            <label>
+                Прилёт
+                <input type="datetime-local" name="Arrival" required value="@V("Arrival",(edit?.Arrival??DateTime.Now.AddDays(3).AddHours(2)).ToString("yyyy-MM-ddTHH:mm"))"/>
+            </label>
+            <label>
+                Статус
+                <select name="Status">
+                    @for (int i=0;i<Workspace.FlightLabels.Length;i++)
+                    {
+                        <option value="@i" selected="@(V("Status",(int)(edit?.Status??FlightStatus.Scheduled)) == i.ToString())">@Workspace.FlightLabels[i]</option>
+                    }
+                </select>
+            </label>
+            <div class="submit">
+                <span class="muted">Для переноса рейса с билетами выберите «Задержан» и укажите новое время. Отмена рейса аннулирует его билеты.</span>
+                <button name="operation" value="save-flight">Сохранить рейс</button>
+                <a href="@listUrl">Сбросить</a>
+            </div>
+        </form>
+    </section>
 }
