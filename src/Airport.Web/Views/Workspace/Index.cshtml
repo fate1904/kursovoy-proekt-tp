@@ -19,7 +19,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
     <title>@title — Аэропорт</title>
     <link rel="stylesheet" href="/site.css"/>
-    @if(Model.Section == "registrations") { <script src="/site.js" defer></script> }
+    @if(Model.Section is "registrations" or "flights") { <script src="/site.js" defer></script> }
 </head>
 <body>
 @await Html.PartialAsync("_Icons")

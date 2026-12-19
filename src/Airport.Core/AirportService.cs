@@ -1,9 +1,39 @@
 namespace Airport.Core;
-public sealed class AirportService(JsonRepository repository, Func<DateTime>? clock = null)
+public sealed class AirportService(IAirportRepository repository, Func<DateTime>? clock = null)
 {
     private DateTime Now => (clock ?? (() => DateTime.Now))();
 
     public AirportState Snapshot() => repository.Read();
+
+    // обновление статусов по расписанию. задержанные рейсы остаются под управлением диспетчера
+    public void UpdateFlightStatuses()
+    {
+        var now = Now;
+        if (!repository.Read().Flights.Any(flight => StatusAt(flight, now) != flight.Status))
+            return;
+
+        repository.Update(state =>
+        {
+            for (int i = 0; i < state.Flights.Count; i++)
+            {
+                var flight = state.Flights[i];
+                var status = StatusAt(flight, now);
+                if (status != flight.Status)
+                    state.Flights[i] = flight with { Status = status };
+            }
+
+            return true;
+        });
+    }
+
+    private static FlightStatus StatusAt(Flight flight, DateTime now) => flight.Status switch
+    {
+        FlightStatus.Scheduled when flight.Arrival <= now => FlightStatus.Completed,
+        FlightStatus.Scheduled when flight.Departure <= now => FlightStatus.InProgress,
+        FlightStatus.InProgress when flight.Arrival <= now => FlightStatus.Completed,
+        _ => flight.Status
+    };
+
     private static void Require(bool ok, string message)
     {
         if (!ok)
@@ -117,6 +147,7 @@ public sealed class AirportService(JsonRepository repository, Func<DateTime>? cl
             "Рейс должен вылетать из Шереметьево или прилетать в Шереметьево.");
         Require(arrival > departure, "Прилёт должен быть позже вылета.");
         var now = Now;
+        Require(status != FlightStatus.Scheduled || departure > now, "Вылет рейса по расписанию должен быть в будущем.");
         Require(status != FlightStatus.InProgress || departure <= now, "Рейс ещё не вылетел.");
         Require(status != FlightStatus.Completed || arrival <= now, "Время прилёта ещё не наступило.");
         if (id.HasValue)

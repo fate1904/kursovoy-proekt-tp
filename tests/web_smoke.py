@@ -77,7 +77,7 @@ with tempfile.TemporaryDirectory(prefix='airport-role-tests-') as temp:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
-    env = {**os.environ, 'DataPath': str(data)}
+    env = {**os.environ, 'ASPNETCORE_ENVIRONMENT': 'Testing', 'DOTNET_ENVIRONMENT': 'Testing', 'DataPath': str(data)}
     log = open(Path(temp)/'server.log', 'w', encoding='utf-8')
 
     def start():
@@ -428,8 +428,20 @@ with tempfile.TemporaryDirectory(prefix='airport-role-tests-') as temp:
         maintenance_fields = {'Id': work_entry['Id'], 'AirplaneId': 6, 'Departure': maintenance_start.strftime('%Y-%m-%dT%H:%M'),
                             'Arrival': end.strftime('%Y-%m-%dT%H:%M'), 'Type': 'Проверка'}
         check(
+            'Future maintenance cannot be completed',
+            t.post('maintenance', 'save-maintenance', **maintenance_fields, Status=2)[0] == 400
+        )
+        finished_at = datetime.now() - timedelta(hours=1)
+        maintenance_fields['Departure'] = (finished_at - timedelta(hours=2)).strftime('%Y-%m-%dT%H:%M')
+        maintenance_fields['Arrival'] = finished_at.strftime('%Y-%m-%dT%H:%M')
+        check(
             'Technician completes maintenance',
             t.post('maintenance', 'save-maintenance', **maintenance_fields, Status=2)[0] == 302
+        )
+        changed_maintenance = {**maintenance_fields, 'Departure': (finished_at - timedelta(hours=3)).strftime('%Y-%m-%dT%H:%M')}
+        check(
+            'Completed maintenance period cannot change',
+            t.post('maintenance', 'save-maintenance', **changed_maintenance, Status=2)[0] == 400
         )
         check(
             'Completed maintenance cannot be made planned',

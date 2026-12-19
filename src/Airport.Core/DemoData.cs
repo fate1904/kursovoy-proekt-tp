@@ -1,6 +1,7 @@
 namespace Airport.Core;
 public static class DemoData
 {
+    // подготовка временного хранилища для тестов
     public static void Initialize(JsonRepository repository, DateTime now)
     {
         var old = repository.Read();
@@ -30,22 +31,35 @@ public static class DemoData
             return;
         }
 
-        repository.Update(s =>
+        var seed = Create(now);
+        repository.Update(state =>
         {
-            s.Airports = [new(1, "Шереметьево", AirportState.SheremetyevoIata, "Москва"), new(2, "Пулково", "LED", "Санкт-Петербург"), new(3, "Казань", "KZN", "Казань")];
-            s.Airlines = [new(4, "АэроЛайн", "UA")];
-            s.Airplanes = [new(5, "RA-73101", "Airbus A319", 120, 4), new(6, "RA-73102", "Embraer 170", 80, 4)];
-            var departure = now.Date.AddDays(2).AddHours(12);
-            var returnDeparture = departure.AddDays(4);
-            s.Flights =
-            [
-                new(7, "UA101", 4, 1, 2, 5, departure, departure.AddHours(2), FlightStatus.Scheduled),
-                new(9, "UA301", 4, 2, 1, 5, returnDeparture, returnDeparture.AddHours(2), FlightStatus.Scheduled)
-            ];
-            s.Passengers = [new(8, "Иванов Иван Иванович", "4500123456", "demo@example.test")];
-            s.NextId = 10;
+            state.Airports = seed.Airports;
+            state.Airlines = seed.Airlines;
+            state.Airplanes = seed.Airplanes;
+            state.Flights = seed.Flights;
+            state.Passengers = seed.Passengers;
+            state.NextId = seed.NextId;
             return true;
         });
+    }
+
+    private static AirportState Create(DateTime now)
+    {
+        var s = new AirportState();
+        s.Airports = [new(1, "Шереметьево", AirportState.SheremetyevoIata, "Москва"), new(2, "Пулково", "LED", "Санкт-Петербург"), new(3, "Казань", "KZN", "Казань")];
+        s.Airlines = [new(4, "АэроЛайн", "UA")];
+        s.Airplanes = [new(5, "RA-73101", "Airbus A319", 120, 4), new(6, "RA-73102", "Embraer 170", 80, 4)];
+        var departure = now.Date.AddDays(2).AddHours(12);
+        var returnDeparture = departure.AddDays(4);
+        s.Flights =
+        [
+            new(7, "UA101", 4, 1, 2, 5, departure, departure.AddHours(2), FlightStatus.Scheduled),
+            new(9, "UA301", 4, 2, 1, 5, returnDeparture, returnDeparture.AddHours(2), FlightStatus.Scheduled)
+        ];
+        s.Passengers = [new(8, "Иванов Иван Иванович", "4500123456", "demo@example.test")];
+        s.NextId = 10;
+        return s;
     }
 
     private static void PrepareSheremetyevo(JsonRepository repository, AirportState old)

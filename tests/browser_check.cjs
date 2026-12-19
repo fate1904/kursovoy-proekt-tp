@@ -13,7 +13,7 @@ if (fs.existsSync(data)) fs.unlinkSync(data);
 const base = 'http://127.0.0.1:5083';
 const server = spawn('dotnet', ['Airport.Web.dll', '--urls', base], {
     cwd: path.join(root, 'artifacts/web'),
-    env: { ...process.env, DataPath: data },
+    env: { ...process.env, ASPNETCORE_ENVIRONMENT: 'Testing', DOTNET_ENVIRONMENT: 'Testing', DataPath: data },
     windowsHide: true,
     stdio: 'ignore'
 });

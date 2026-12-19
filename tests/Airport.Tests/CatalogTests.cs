@@ -18,7 +18,7 @@ public sealed class CatalogTests
         directory = Path.Combine(Path.GetTempPath(), "airport-catalog-" + Guid.NewGuid());
         repo = new(Path.Combine(directory, "data.json"));
         DemoData.Initialize(repo, now);
-        catalog = new(repo);
+        catalog = new(repo, () => now);
         service = new(repo, () => now);
     }
 
@@ -93,6 +93,28 @@ public sealed class CatalogTests
         Assert.Throws<BusinessException>(() => catalog.SaveMaintenance(entry.Id, 6, start, end, "Осмотр", status));
         Assert.Throws<BusinessException>(() => catalog.DeleteMaintenance(entry.Id));
         Assert.That(repo.Read().Maintenance.Single(), Is.EqualTo(entry));
+    }
+
+    [Test]
+    public void CompletedMaintenanceKeepsItsPlaneAndTime()
+    {
+        var start = now.AddHours(-2);
+        var end = now.AddHours(-1);
+        var entry = catalog.SaveMaintenance(null, 6, start, end, "Осмотр", MaintenanceStatus.Completed);
+
+        Assert.Throws<BusinessException>(() =>
+            catalog.SaveMaintenance(entry.Id, 5, start, end, entry.Type, entry.Status));
+        Assert.Throws<BusinessException>(() =>
+            catalog.SaveMaintenance(entry.Id, 6, start.AddHours(-1), end, entry.Type, entry.Status));
+        Assert.That(repo.Read().Maintenance.Single(), Is.EqualTo(entry));
+    }
+
+    [Test]
+    public void FutureMaintenanceCannotBeSavedAsCompleted()
+    {
+        Assert.Throws<BusinessException>(() => catalog.SaveMaintenance(
+            null, 6, now.AddHours(1), now.AddHours(2), "Осмотр", MaintenanceStatus.Completed));
+        Assert.That(repo.Read().Maintenance, Is.Empty);
     }
 
     [Test]

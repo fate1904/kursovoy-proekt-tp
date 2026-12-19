@@ -243,6 +243,49 @@ public sealed class WorkflowTests
     }
 
     [Test]
+    public void ScheduledFlightChangesStatusAtDepartureAndArrival()
+    {
+        var flight = Flight();
+        now = flight.Departure.AddTicks(-1);
+        service.UpdateFlightStatuses();
+        Assert.That(Flight().Status, Is.EqualTo(FlightStatus.Scheduled));
+
+        now = flight.Departure;
+        service.UpdateFlightStatuses();
+        Assert.That(Flight().Status, Is.EqualTo(FlightStatus.InProgress));
+
+        now = flight.Arrival;
+        service.UpdateFlightStatuses();
+        Assert.That(Flight().Status, Is.EqualTo(FlightStatus.Completed));
+    }
+
+    [TestCase(FlightStatus.Scheduled, FlightStatus.Completed)]
+    [TestCase(FlightStatus.Delayed, FlightStatus.Delayed)]
+    [TestCase(FlightStatus.Cancelled, FlightStatus.Cancelled)]
+    public void ClockChecksArrivalWithoutChangingDelayedOrCancelledFlights(FlightStatus initial, FlightStatus expected)
+    {
+        var flight = Flight();
+        service.SaveFlight(flight.Id, flight.Number, flight.AirlineId, flight.OriginId,
+            flight.DestinationId, flight.AirplaneId, flight.Departure, flight.Arrival, initial);
+
+        now = flight.Arrival.AddHours(1);
+        service.UpdateFlightStatuses();
+
+        Assert.That(Flight().Status, Is.EqualTo(expected));
+    }
+
+    [Test]
+    public void ScheduledFlightCannotBeMovedIntoThePastWhenEdited()
+    {
+        var flight = Flight();
+        var departure = now.AddHours(-2);
+        Assert.Throws<BusinessException>(() => service.SaveFlight(
+            flight.Id, flight.Number, flight.AirlineId, flight.OriginId, flight.DestinationId,
+            flight.AirplaneId, departure, departure.AddHours(1), FlightStatus.Scheduled));
+        Assert.That(Flight(), Is.EqualTo(flight));
+    }
+
+    [Test]
     public void DelayedFlightWithTicketsCanMoveAfterOriginalDeparture()
     {
         var ticket = Issue();

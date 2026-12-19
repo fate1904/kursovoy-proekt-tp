@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 
 namespace Airport.Core;
 // One local application instance. Each operation works on a fresh snapshot.
-public sealed class JsonRepository
+public sealed class JsonRepository : IAirportRepository
 {
     private readonly string path;
     private readonly object gate = new();
@@ -27,7 +27,9 @@ public sealed class JsonRepository
         }
     }
 
-    public T Update<T>(Func<AirportState, T> change, bool archiveOriginal = false)
+    public T Update<T>(Func<AirportState, T> change) => Update(change, archiveOriginal: false);
+
+    public T Update<T>(Func<AirportState, T> change, bool archiveOriginal)
     {
         lock (gate)
         {

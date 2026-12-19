@@ -1,7 +1,7 @@
 using System.Text.RegularExpressions;
 
 namespace Airport.Core;
-public sealed class CatalogService(JsonRepository repository)
+public sealed class CatalogService(IAirportRepository repository, Func<DateTime>? clock = null)
 {
     private static void Require(bool ok, string message)
     {
@@ -62,11 +62,16 @@ public sealed class CatalogService(JsonRepository repository)
         type = Text(type);
         Require(Enum.IsDefined(status), "Неизвестный статус обслуживания.");
         Require(end > start, "Окончание должно быть позже начала.");
+        Require(status != MaintenanceStatus.Completed || end <= (clock?.Invoke() ?? DateTime.Now),
+            "Время окончания технического обслуживания ещё не наступило.");
         Require(s.Airplanes.Any(a => a.Id == plane), "Самолёт не найден.");
         if (id.HasValue)
         {
             var previous = s.Maintenance.FirstOrDefault(m => m.Id == id) ?? throw new BusinessException("Обслуживание не найдено.");
             Require(previous.Status != MaintenanceStatus.Completed || status == MaintenanceStatus.Completed, "Статус завершённого технического обслуживания изменить нельзя.");
+            Require(previous.Status != MaintenanceStatus.Completed ||
+                (previous.AirplaneId == plane && previous.Start == start && previous.End == end),
+                "Самолёт и период завершённого технического обслуживания изменить нельзя.");
         }
 
         bool active = status is MaintenanceStatus.Planned or MaintenanceStatus.InProgress;
