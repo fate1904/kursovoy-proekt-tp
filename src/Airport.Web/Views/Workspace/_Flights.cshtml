@@ -10,6 +10,12 @@
         f.Number.Contains(Model.FlightNumber, StringComparison.OrdinalIgnoreCase)).OrderBy(f => f.Departure).ToArray();
     string Airport(int id) => s.Airports.First(a => a.Id == id).Iata;
 }
+@if(canEdit)
+{
+    await Html.RenderPartialAsync("_FlightEditor", Model);
+}
+
+@* страница сохраняет фильтры в адресе при переходе к редактированию рейса *@
 <form action="/flights" method="get" class="filter panel filter-panel">
     <label>Дата вылета<input aria-describedby="schedule-date-example" type="date" name="departureDate" value="@date"/><small class="field-hint" id="schedule-date-example">Например, @(DateTime.Today.ToString("dd.MM.yyyy"))</small></label>
     <label>Статус
@@ -49,6 +55,7 @@
                 <td><time datetime="@f.Departure.ToString("s")" class="flight-time"><strong>@f.Departure.ToString("HH:mm")</strong><small>@f.Departure.ToString("dd.MM.yyyy")</small></time></td>
                 <td><time datetime="@f.Arrival.ToString("s")" class="flight-time"><strong>@f.Arrival.ToString("HH:mm")</strong><small>@f.Arrival.ToString("dd.MM.yyyy")</small></time></td>
                 <td><span class="badge status-@f.Status.ToString().ToLowerInvariant()">@Workspace.FlightLabels[(int)f.Status]</span></td>
+                @* диспетчер видит кнопки редактирования, а контроллер дополнительно проверяет его права *@
                 @if(canEdit)
                 {
                     <td><div class="actions">
@@ -70,7 +77,3 @@
         </tbody>
     </table>
 </div>
-@if(canEdit)
-{
-    await Html.RenderPartialAsync("_FlightEditor", Model);
-}

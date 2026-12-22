@@ -8,7 +8,7 @@ $settingsFile = Join-Path $webData 'mysql.local.json'
 $adminFile = Join-Path $serverDir 'admin.cnf'
 $port = 3307
 
-# отдельный экземпляр слушает только локальный адрес
+# сервер принимает подключения только с этого компьютера
 if (!(Test-Path -LiteralPath (Join-Path $databaseDir 'mysql'))) {
     throw "Существующий каталог MySQL не найден: $databaseDir"
 }
@@ -18,6 +18,8 @@ if (!(Test-Path -LiteralPath $settingsFile) -or !(Test-Path -LiteralPath $adminF
 }
 
 function Test-AirportMySql {
+    # при ошибке подключения скрипт запускает сервер
+    $ErrorActionPreference = 'Continue'
     & $mysql "--defaults-extra-file=$adminFile" --protocol=TCP --host=127.0.0.1 "--port=$port" --connect-timeout=1 --batch --skip-column-names --execute='SELECT 1' 2>$null | Out-Null
     return $LASTEXITCODE -eq 0
 }

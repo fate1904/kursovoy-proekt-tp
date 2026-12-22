@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Airport.Core;
-// One local application instance. Each operation works on a fresh snapshot.
+
 public sealed class JsonRepository : IAirportRepository
 {
     private readonly string path;
@@ -16,17 +16,19 @@ public sealed class JsonRepository : IAirportRepository
         }
     };
     public JsonRepository(string path) => this.path = Path.GetFullPath(path);
+    // при первом запуске хранилище возвращает пустой набор данных
     public AirportState Read()
     {
         lock (gate)
         {
             if (!File.Exists(path))
                 return new();
-            // Corrupt files must never be silently replaced with an empty database.
+            
             return JsonSerializer.Deserialize<AirportState>(File.ReadAllText(path), Options) ?? throw new InvalidDataException("Файл данных пуст или повреждён.");
         }
     }
 
+    // хранилище удерживает блокировку от чтения до конца записи
     public T Update<T>(Func<AirportState, T> change) => Update(change, archiveOriginal: false);
 
     public T Update<T>(Func<AirportState, T> change, bool archiveOriginal)
@@ -45,6 +47,7 @@ public sealed class JsonRepository : IAirportRepository
                     stream.Flush(true);
                 }
 
+                // хранилище заменяет рабочий файл только после полной записи временного файла
                 if (archiveOriginal)
                     File.Copy(path, path + $".before-svo-{Guid.NewGuid():N}.bak");
 

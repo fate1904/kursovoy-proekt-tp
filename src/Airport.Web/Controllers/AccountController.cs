@@ -21,7 +21,9 @@ public sealed class AccountController(StaffStore staff) : Controller
         if(user==null){Response.StatusCode=400;ViewData["Error"]="Неверный логин или пароль.";ViewData["Login"]=login;ViewData["ReturnUrl"]=Url.IsLocalUrl(returnUrl)?returnUrl:"";return View();}
         var identity=new ClaimsIdentity(new[]{new Claim(ClaimTypes.NameIdentifier,user.Login),new Claim(ClaimTypes.Name,user.Name),new Claim(ClaimTypes.Role,user.Role)},CookieAuthenticationDefaults.AuthenticationScheme);
         await HttpContext.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,new ClaimsPrincipal(identity));
-        return LocalRedirect(Url.IsLocalUrl(returnUrl)?returnUrl!:"/"+StaffAccess.Home(user.Role));
+        // после входа администратор выбирает справочник, остальные сотрудники могут вернуться на запрошенную страницу
+        var home = "/" + StaffAccess.Home(user.Role);
+        return LocalRedirect(user.Role != StaffAccess.Administrator && Url.IsLocalUrl(returnUrl) ? returnUrl! : home);
     }
     [Authorize,HttpPost("/logout")]
     public async Task<IActionResult> Logout(){await HttpContext.SignOutAsync();return Redirect("/login");}

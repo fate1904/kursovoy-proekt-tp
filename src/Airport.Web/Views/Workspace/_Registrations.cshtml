@@ -13,10 +13,12 @@
         return $"{f.Number}  ·  {airports[f.OriginId].Iata} → {airports[f.DestinationId].Iata}";
     }
 
+    @* поиск показывает активные билеты на предстоящие вылеты из основного аэропорта *@
     var available = s.Tickets.Where(t => t.Status == TicketStatus.Active && AirportService.CanRegister(s, flights[t.FlightId], now) &&
         (t.Number.Contains(Model.TicketSearch, StringComparison.OrdinalIgnoreCase) ||
         Name(t).Contains(Model.TicketSearch, StringComparison.OrdinalIgnoreCase))).ToArray();
     var selected = available.FirstOrDefault(t => Model.Value("TicketId") == t.Id.ToString()) ?? available.FirstOrDefault();
+    @* сотрудник может отобрать регистрации по рейсу *@
     var registrations = s.Registrations.Where(r => flights[tickets[r.TicketId].FlightId].OriginId == s.SheremetyevoId &&
         (Model.FlightFilter == null || tickets[r.TicketId].FlightId == Model.FlightFilter))
         .OrderByDescending(r => r.RegisteredAt).ToArray();
@@ -139,7 +141,7 @@
                         <td class="identifier">@flights[t.FlightId].Number</td>
                         <td class="entity-name">@Name(t)</td>
                         <td>@(t.Seat == 0 ? "Не назначено" : t.Seat.ToString())</td>
-                        <td>@r.BaggageWeight кг / @r.BaggageCount</td>
+                        <td>@Workspace.FormatBaggageWeight(r.BaggageWeight) кг / @r.BaggageCount</td>
                         <td>@(r.BaggageTags is { Length: > 0 } ? string.Join(", ", r.BaggageTags) : "—")</td>
                         <td class="identifier">@r.BoardingPass</td>
                         <td>@r.RegisteredAt.ToString("dd.MM.yyyy HH:mm")</td>

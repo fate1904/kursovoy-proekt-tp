@@ -71,9 +71,28 @@ h3 { font-size: 18px; letter-spacing: -.01em; margin: 22px 0 15px; }
 .muted { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
 section, .panel { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 22px; }
 .workspace > section, .workspace > .table { margin-top: 20px; }
+#editor + .filter-panel { margin-top: 20px; }
+.catalog-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 16px;
+}
+.catalog-tabs a {
+    padding: 8px 14px;
+    border-radius: 6px;
+    color: var(--text);
+    font-weight: 650;
+}
+.catalog-tabs a:hover,
+.catalog-tabs a[aria-current="page"] { background: var(--accent-light); color: var(--accent-deep); text-decoration: none; }
+.catalog-panel .table { margin-top: 20px; }
 .workspace > section:first-of-type:not(.registration-list) { scroll-margin-top: 16px; }
 [id$="editor"] { scroll-margin-top: 16px; }
 
+/* таблица прокручивается внутри блока, если ей не хватает ширины */
 .table { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; text-align: left; }
 th, td { padding: 13px 15px; border-bottom: 1px solid var(--rule); }
@@ -153,6 +172,7 @@ button.link.danger { color: #9c2d39; }
 .notice.error { border-color: #d59da1; border-inline-start-color: #a2303b; background: #fcecec; color: #85232d; }
 .empty-message { color: var(--muted); margin: 12px 0 0; }
 
+/* на широком экране поиск билета и форма регистрации стоят рядом */
 .registration-grid { display: grid; grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr); gap: 16px; }
 .search-panel { display: flex; flex-direction: column; gap: 14px; }
 .search-form, .check-in-form { display: grid; gap: 12px; }
@@ -207,6 +227,7 @@ button.link.danger { color: #9c2d39; }
     .filter-panel { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* на узком экране меню перемещается наверх, а формы занимают доступную ширину */
 @media (max-width: 760px) {
     .app-layout { display: block; }
     .sidebar { position: static; height: auto; padding: 12px 15px; overflow: visible; }

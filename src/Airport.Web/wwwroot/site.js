@@ -1,3 +1,4 @@
+// страница обновляет карточку билета без перезагрузки, а сервер выполняет регистрацию
 const ticketSelect = document.querySelector("[data-ticket-select]");
 if (ticketSelect) {
     const number = document.querySelector("[data-ticket-number]");
@@ -12,7 +13,7 @@ if (ticketSelect) {
     });
 }
 
-// обновление строк расписания с текущими фильтрами без перезагрузки редактора
+// страница обновляет расписание и сохраняет фильтры и данные формы
 const scheduleSelector = 'table[aria-label="Расписание рейсов"] tbody';
 const schedule = document.querySelector(scheduleSelector);
 if (schedule) {
@@ -27,7 +28,7 @@ if (schedule) {
                 schedule.replaceChildren(...rows.children);
             }
         } catch {
-            // повтор запроса через 15 секунд при временной недоступности сайта
+            // если сайт временно недоступен, страница повторяет запрос через 15 секунд
         } finally {
             window.setTimeout(refreshSchedule, 15000);
         }

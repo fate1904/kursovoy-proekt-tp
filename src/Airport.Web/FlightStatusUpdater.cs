@@ -2,7 +2,7 @@ using Airport.Core;
 
 namespace Airport.Web;
 
-// сверка расписания со временем при запуске сайта и затем каждые 15 секунд
+// служба сверяет расписание с текущим временем при запуске и каждые 15 секунд
 public sealed class FlightStatusUpdater(AirportService service, ILogger<FlightStatusUpdater> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)

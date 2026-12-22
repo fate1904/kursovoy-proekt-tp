@@ -7,6 +7,7 @@ public static class StaffAccess
     public static readonly Dictionary<string,string> Names=new(){[Dispatcher]="Диспетчер",[Cashier]="Кассир",[Registrar]="Стойка регистрации",[Technician]="Технический специалист",[Administrator]="Администратор"};
     public static string Role(ClaimsPrincipal user)=>user.FindFirstValue(ClaimTypes.Role)??"";
     public static string Home(string role)=>role switch{Cashier=>"tickets",Registrar=>"registrations",Technician=>"airplanes",Administrator=>"references",_=>"flights"};
+    // меню и контроллер используют одни и те же правила доступа
     public static bool View(string role,string section)=>section switch
     {
         "flights"=>role is Dispatcher or Cashier or Registrar,
@@ -29,6 +30,7 @@ public static class StaffAccess
         "save-airport" or "delete-airport" or "save-airline" or "delete-airline"=>"references",
         _=>null
     };
+    // сервер отдельно проверяет право на каждую операцию
     public static bool Execute(string role,string operation)=>operation switch
     {
         "save-flight" or "delete-flight"=>role==Dispatcher,

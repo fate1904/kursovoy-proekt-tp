@@ -11,9 +11,10 @@ namespace Airport.Web.Controllers;
 public sealed class WorkspaceController(AirportService service,CatalogService catalog) : Controller
 {
     private static readonly string[] Sections=["flights","passengers","tickets","registrations","airplanes","references","maintenance"];
+    // контроллер проверяет доступ к разделу и передаёт шаблону фильтры и выбранную запись
     [HttpGet("/")]
     [HttpGet("/{section}")]
-    public IActionResult Index(string? section=null,int? edit=null,int? flight=null,string? message=null,string? ticketSearch=null,
+    public IActionResult Index(string? section=null,int? edit=null,int? flight=null,string? message=null,string? ticketSearch=null,string? catalogTab=null,
         DateOnly? departureDate=null,FlightStatus? statusFilter=null,string? flightNumber=null)
     {
         string role=StaffAccess.Role(User);section??=StaffAccess.Home(role);
@@ -21,9 +22,11 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(!StaffAccess.View(role,section))return Forbid();
         if(edit!=null && (section=="flights"&&role!=StaffAccess.Dispatcher || section=="airplanes"&&role!=StaffAccess.Technician || section=="tickets"&&role!=StaffAccess.Cashier))return Forbid();
         return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=edit,FlightFilter=flight,
+            CatalogTab=section=="references" && catalogTab is "airports" or "airlines" ? catalogTab : null,
             Message=message,TicketSearch=ticketSearch?.Trim()??"",DepartureDate=departureDate,
             StatusFilter=statusFilter,FlightNumber=flightNumber?.Trim()??""});
     }
+    // контроллер проверяет раздел и право сотрудника на операцию
     [HttpPost("/operate")]
     public IActionResult Operate([FromQuery] DateOnly? departureDate, [FromQuery] FlightStatus? statusFilter, [FromQuery] string? flightNumber)
     {
@@ -31,6 +34,12 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(!Sections.Contains(section))return BadRequest();
         string operation=f["operation"].ToString();
         if(StaffAccess.Section(operation)!=section || !StaffAccess.Execute(StaffAccess.Role(User),operation))return Forbid();
+        var catalogTab = operation switch
+        {
+            "save-airport" or "delete-airport" => "airports",
+            "save-airline" or "delete-airline" => "airlines",
+            _ => null
+        };
         string Text(string key)=>f[key].ToString();
         int Number(string key)=>int.TryParse(Text(key),out int n)?n:throw new BusinessException("Проверьте числовое поле: "+key);
         int? Seat()=>string.IsNullOrWhiteSpace(Text("Seat"))?null:Number("Seat");
@@ -68,17 +77,20 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
                 case "delete-maintenance":catalog.DeleteMaintenance(RequiredId());break;
                 default:return BadRequest();
             }
-            return RedirectToAction(nameof(Index),new {section,message,flight=flightFilter,
+            // после сохранения контроллер возвращает сотрудника к прежним фильтрам
+            return RedirectToAction(nameof(Index),new {section,message,flight=flightFilter,catalogTab,
                 departureDate=departureDate?.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture),statusFilter,flightNumber});
         }
+        // при ошибке форма сохраняет введённые значения
         catch(BusinessException ex)
         {
             Response.StatusCode=400;
-            return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=id,Posted=f,Error=ex.Message,
+            return View("Index",new Workspace{Section=section,State=service.Snapshot(),EditId=id,Posted=f,Error=ex.Message,CatalogTab=catalogTab,
                 FlightFilter=flightFilter,TicketSearch=Text("ticketSearch").Trim(),DepartureDate=departureDate,
                 StatusFilter=statusFilter,FlightNumber=flightNumber?.Trim()??""});
         }
     }
+    // сотрудник стойки может открыть талон или скачать его как текст
     [HttpGet("/boarding-pass/{id:int}")]
     public IActionResult BoardingPass(int id,bool download=false)
     {
@@ -90,7 +102,7 @@ public sealed class WorkspaceController(AirportService service,CatalogService ca
         if(t==null || f==null)return NotFound("Действующая регистрация не найдена.");
         var p=s.Passengers.First(p=>p.Id==t.PassengerId);
         string text=$"ПОСАДОЧНЫЙ ТАЛОН\n{r.BoardingPass}\nПассажир: {p.FullName}\nРейс: {f.Number}\nВылет: {f.Departure:dd.MM.yyyy HH:mm}\nМесто: {t.Seat}\nКласс: {Workspace.Classes[(int)t.Class]}\nРегистрация: {r.RegisteredAt:g}";
-        text+=$"\nБагаж: {r.BaggageWeight} кг, мест: {r.BaggageCount}\nБирки: {string.Join(", ",r.BaggageTags??[])}";
+        text+=$"\nБагаж: {Workspace.FormatBaggageWeight(r.BaggageWeight)} кг, мест: {r.BaggageCount}\nБирки: {string.Join(", ",r.BaggageTags??[])}";
         return download?File(Encoding.UTF8.GetBytes(text),"text/plain; charset=utf-8",r.BoardingPass+".txt"):Content(text,"text/plain; charset=utf-8");
     }
     [HttpGet("/error")]

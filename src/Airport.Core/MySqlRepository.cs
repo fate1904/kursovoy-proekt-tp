@@ -4,7 +4,6 @@ using MySqlConnector;
 
 namespace Airport.Core;
 
-// чтение и запись данных аэропорта в связанных таблицах MySQL
 public sealed class MySqlRepository(string connectionString) : IAirportRepository
 {
     private static readonly ITable[] Tables =
@@ -41,7 +40,7 @@ public sealed class MySqlRepository(string connectionString) : IAirportRepositor
             r => [r.AirplaneId, r.Start, r.End, r.Type, (int)r.Status]),
     ];
 
-    // все запросы страницы выполняются на одном согласованном снимке данных
+    // все запросы страницы используют один снимок данных
     public AirportState Read()
     {
         using var connection = Open();
@@ -51,7 +50,7 @@ public sealed class MySqlRepository(string connectionString) : IAirportRepositor
         return state;
     }
 
-    // блокировка строки с номером записи защищает от одновременной продажи одного кресла
+    // блокировка строки защищает от одновременной продажи одного места
     public T Update<T>(Func<AirportState, T> change)
     {
         using var connection = Open();
@@ -95,7 +94,7 @@ public sealed class MySqlRepository(string connectionString) : IAirportRepositor
 
     private static void Store(MySqlConnection connection, MySqlTransaction transaction, AirportState before, AirportState state)
     {
-        // удаление зависимых записей и сохранение родительских записей первыми при записи
+        // система сначала удаляет зависимые записи, а при добавлении сначала сохраняет родительские
         foreach (var table in Tables.Reverse())
             table.DeleteRemoved(connection, transaction, before, state);
         foreach (var table in Tables)

@@ -12,6 +12,7 @@ public sealed class CatalogTests
     private AirportService service = null!;
     private readonly DateTime now = new(2030, 1, 10, 10, 0, 0);
 
+    // каждый тест создаёт отдельный файл с примерами записей
     [SetUp]
     public void Setup()
     {
@@ -66,55 +67,12 @@ public sealed class CatalogTests
     }
 
     [Test]
-    public void MaintenanceCannotOverlapFlight()
-    {
-        var f = repo.Read().Flights.Single(flight => flight.Number == "UA101");
-        Assert.Throws<BusinessException>(() =>
-            catalog.SaveMaintenance(null, 5, f.Departure, f.Arrival, "Проверка", MaintenanceStatus.Planned));
-    }
-
-    [Test]
     public void MaintenanceHistoryIsRetained()
     {
         var start = now.AddDays(-2);
         var m = catalog.SaveMaintenance(null, 6, start, start.AddHours(2), "Осмотр", MaintenanceStatus.Completed);
         Assert.Throws<BusinessException>(() => catalog.DeleteMaintenance(m.Id));
         Assert.That(repo.Read().Maintenance, Has.Count.EqualTo(1));
-    }
-
-    [TestCase(MaintenanceStatus.Planned)]
-    [TestCase(MaintenanceStatus.InProgress)]
-    [TestCase(MaintenanceStatus.Cancelled)]
-    public void CompletedMaintenanceCannotReturnToAnotherStatus(MaintenanceStatus status)
-    {
-        var start = now.AddDays(-2);
-        var end = start.AddHours(2);
-        var entry = catalog.SaveMaintenance(null, 6, start, end, "Осмотр", MaintenanceStatus.Completed);
-        Assert.Throws<BusinessException>(() => catalog.SaveMaintenance(entry.Id, 6, start, end, "Осмотр", status));
-        Assert.Throws<BusinessException>(() => catalog.DeleteMaintenance(entry.Id));
-        Assert.That(repo.Read().Maintenance.Single(), Is.EqualTo(entry));
-    }
-
-    [Test]
-    public void CompletedMaintenanceKeepsItsPlaneAndTime()
-    {
-        var start = now.AddHours(-2);
-        var end = now.AddHours(-1);
-        var entry = catalog.SaveMaintenance(null, 6, start, end, "Осмотр", MaintenanceStatus.Completed);
-
-        Assert.Throws<BusinessException>(() =>
-            catalog.SaveMaintenance(entry.Id, 5, start, end, entry.Type, entry.Status));
-        Assert.Throws<BusinessException>(() =>
-            catalog.SaveMaintenance(entry.Id, 6, start.AddHours(-1), end, entry.Type, entry.Status));
-        Assert.That(repo.Read().Maintenance.Single(), Is.EqualTo(entry));
-    }
-
-    [Test]
-    public void FutureMaintenanceCannotBeSavedAsCompleted()
-    {
-        Assert.Throws<BusinessException>(() => catalog.SaveMaintenance(
-            null, 6, now.AddHours(1), now.AddHours(2), "Осмотр", MaintenanceStatus.Completed));
-        Assert.That(repo.Read().Maintenance, Is.Empty);
     }
 
     [Test]

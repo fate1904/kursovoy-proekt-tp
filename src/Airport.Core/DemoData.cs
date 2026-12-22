@@ -1,7 +1,7 @@
 namespace Airport.Core;
 public static class DemoData
 {
-    // подготовка временного хранилища для тестов
+    // тесты создают собственное хранилище с примерами записей
     public static void Initialize(JsonRepository repository, DateTime now)
     {
         var old = repository.Read();
@@ -62,6 +62,7 @@ public static class DemoData
         return s;
     }
 
+    // перед переносом старых данных система сохраняет копию расписания
     private static void PrepareSheremetyevo(JsonRepository repository, AirportState old)
     {
         var airport = old.Airports.SingleOrDefault(a => a.Iata == AirportState.SheremetyevoIata);
@@ -91,6 +92,7 @@ public static class DemoData
             state.Registrations.RemoveAll(r => foreignTickets.Contains(r.TicketId) ||
                                                invalidArrivalTickets.Contains(r.TicketId));
 
+            // система снимает регистрацию на прилёт и возвращает билету активный статус
             for (int i = 0; i < state.Tickets.Count; i++)
             {
                 var ticket = state.Tickets[i];

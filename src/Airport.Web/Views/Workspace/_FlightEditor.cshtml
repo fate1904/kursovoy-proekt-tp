@@ -1,4 +1,5 @@
 @model Workspace
+@* при редактировании форма показывает данные рейса, а при ошибке сохраняет введённые значения *@
 @{
     var s = Model.State;
     var canFlights = StaffAccess.Role(User) == StaffAccess.Dispatcher;

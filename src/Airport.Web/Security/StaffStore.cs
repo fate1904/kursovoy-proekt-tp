@@ -12,7 +12,7 @@ public sealed class StaffStore
 
     private StaffStore(List<StaffUser> users) => this.users = users;
 
-    // временные учётные записи для проверок сайта в режиме Testing
+    // тесты используют временные учётные записи
     internal static StaffStore CreateForTests(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -31,7 +31,6 @@ public sealed class StaffStore
         return store;
     }
 
-    // чтение существующих учётных записей из mysql
     private static List<StaffUser> LoadStaff(string connectionString)
     {
         using var connection = new MySqlConnection(connectionString);
@@ -43,6 +42,7 @@ public sealed class StaffStore
             stored.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3)));
         return stored;
     }
+    // система сверяет введённый пароль с хешем из записи сотрудника
     public StaffUser? Validate(string login,string password)
     {
         var user=users.FirstOrDefault(u=>u.Login.Equals(login.Trim(),StringComparison.OrdinalIgnoreCase));

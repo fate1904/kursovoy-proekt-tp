@@ -16,6 +16,7 @@ public sealed class CatalogService(IAirportRepository repository, Func<DateTime>
         return value;
     }
 
+    // система проверяет уникальность кода и защищает запись основного аэропорта от изменений
     public AirportInfo SaveAirport(int? id, string name, string iata, string city) => repository.Update(s =>
     {
         name = Text(name);
@@ -57,6 +58,7 @@ public sealed class CatalogService(IAirportRepository repository, Func<DateTime>
         Require(s.Airlines.Any(a => a.Id == id), "Авиакомпания не найдена.");
         return s.Airlines.RemoveAll(a => a.Id == id);
     });
+    // система сверяет время плановых и текущих работ с расписанием рейсов и других работ
     public Maintenance SaveMaintenance(int? id, int plane, DateTime start, DateTime end, string type, MaintenanceStatus status) => repository.Update(s =>
     {
         type = Text(type);
@@ -67,6 +69,7 @@ public sealed class CatalogService(IAirportRepository repository, Func<DateTime>
         Require(s.Airplanes.Any(a => a.Id == plane), "Самолёт не найден.");
         if (id.HasValue)
         {
+            // система запрещает менять статус завершённого обслуживания
             var previous = s.Maintenance.FirstOrDefault(m => m.Id == id) ?? throw new BusinessException("Обслуживание не найдено.");
             Require(previous.Status != MaintenanceStatus.Completed || status == MaintenanceStatus.Completed, "Статус завершённого технического обслуживания изменить нельзя.");
             Require(previous.Status != MaintenanceStatus.Completed ||

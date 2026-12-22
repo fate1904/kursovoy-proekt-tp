@@ -1,11 +1,12 @@
 namespace Airport.Core;
 public sealed class AirportService(IAirportRepository repository, Func<DateTime>? clock = null)
 {
+    // приложение берёт системное время, а тесты задают фиксированное
     private DateTime Now => (clock ?? (() => DateTime.Now))();
 
     public AirportState Snapshot() => repository.Read();
 
-    // обновление статусов по расписанию. задержанные рейсы остаются под управлением диспетчера
+    // диспетчер сам меняет статус задержанного рейса
     public void UpdateFlightStatuses()
     {
         var now = Now;
@@ -54,6 +55,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
     public static bool CanRegister(AirportState state, Flight flight, DateTime now) =>
         flight.OriginId == state.SheremetyevoId && IsUpcoming(flight, now);
     private void Upcoming(Flight f) => Require(IsUpcoming(f, Now), "Рейс уже начался, завершён или отменён.");
+    // система нумерует места по порядку от первого класса до эконома
     private static ServiceClass SeatClass(int seat, int capacity)
     {
         int first = capacity < 2 ? 0 : Math.Max(1, capacity / 10);
@@ -61,6 +63,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         return seat <= first ? ServiceClass.First : seat <= business ? ServiceClass.Business : ServiceClass.Economy;
     }
 
+    // система резервирует кресло в выбранном классе даже для билета без места
     private static bool HasClassCapacity(IEnumerable<Ticket> tickets, int capacity, ServiceClass cls)
     {
         var occupied = tickets.Where(t => t.Seat > 0).Select(t => t.Seat).ToHashSet();
@@ -75,6 +78,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         return Enum.GetValues<ServiceClass>().All(cls => HasClassCapacity(tickets, capacity, cls));
     }
 
+    // при отмене рейса система аннулирует билеты и удаляет связанные регистрации
     internal static void CancelFlightTickets(AirportState state, IReadOnlySet<int> flightIds)
     {
         var ticketIds = new HashSet<int>();
@@ -93,6 +97,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         state.Registrations.RemoveAll(r => ticketIds.Contains(r.TicketId));
     }
 
+    // система допускает соседние интервалы и исключает изменяемый рейс из проверки
     private static bool Available(AirportState s, int plane, DateTime from, DateTime to, int? except = null) => !s.Flights.Any(f => f.Id != except && f.AirplaneId == plane && f.Status != FlightStatus.Cancelled && from < f.Arrival && to > f.Departure) && !s.Maintenance.Any(m => m.AirplaneId == plane && m.Status is MaintenanceStatus.Planned or MaintenanceStatus.InProgress && from < m.End && to > m.Start);
     public bool IsAirplaneAvailable(int id, DateTime from, DateTime to)
     {
@@ -102,6 +107,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         return Available(s, id, from, to);
     }
 
+    // при изменении вместимости система проверяет класс каждого занятого места и количество проданных билетов
     public Airplane SaveAirplane(int? id, string registration, string model, int capacity, int airlineId) => repository.Update(s =>
     {
         registration = Text(registration, "Бортовой номер").ToUpperInvariant();
@@ -153,6 +159,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         if (id.HasValue)
         {
             var old = Find(s.Flights, f => f.Id == id, "Рейс");
+            // после продажи билетов диспетчер может перенести время вылета при задержке рейса
             bool scheduleChanged = old.Departure != departure || old.Arrival != arrival;
             if (s.Tickets.Any(t => t.FlightId == id && Live(t)))
             {
@@ -171,6 +178,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         var flight = new Flight(id ?? s.NextId++, number, airline, origin, destination, plane, departure, arrival, status);
         s.Flights.RemoveAll(f => f.Id == flight.Id);
         s.Flights.Add(flight);
+        // система сохраняет изменения рейса, билетов и регистраций одной операцией
         if (status == FlightStatus.Cancelled)
             CancelFlightTickets(s, new HashSet<int> { flight.Id });
         return flight;
@@ -202,6 +210,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         Require(!s.Tickets.Any(t => t.PassengerId == id), "У пассажира есть билеты; удаление запрещено.");
         return s.Passengers.RemoveAll(p => p.Id == id);
     });
+    // при продаже и изменении билета система проверяет класс, место и другие билеты пассажира на этот рейс
     private void CheckTicket(AirportState s, Ticket candidate, bool issuing)
     {
         var flight = Find(s.Flights, f => f.Id == candidate.FlightId, "Рейс");
@@ -220,6 +229,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         Require(HasClassCapacity(tickets, plane.Capacity, cls), "Нет свободных мест для билетов выбранного класса.");
     }
 
+    // система хранит ноль вместо номера места, пока пассажиру не назначили кресло
     public Ticket IssueTicket(int flightId, int passengerId, int? seat, ServiceClass cls) => repository.Update(s =>
     {
         Require(seat != 0, "Номер места должен быть положительным.");
@@ -253,7 +263,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         {
             Status = TicketStatus.Cancelled
         };
-        // Registration and boarding pass become invalid in the same saved operation.
+        // при отмене билета система удаляет регистрацию, и посадочный талон теряет силу
         return s.Registrations.RemoveAll(r => r.TicketId == id);
     });
     public FlightRegistration Register(int ticketId, string passport, decimal weight = 0, int count = 0) => repository.Update(s =>
@@ -276,6 +286,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         Require(weight >= 0 && count >= 0 && (count == 0) == (weight == 0), "Укажите вес и количество мест багажа.");
         Require(weight <= limit && count <= pieces, "Превышена норма багажа выбранного класса.");
         int seat = ticket.Seat;
+        // если пассажир не выбрал место, система назначает первое свободное кресло в его классе
         if (seat == 0)
         {
             var occupied = s.Tickets.Where(t => t.FlightId == flight.Id && Live(t)).Select(t => t.Seat).ToHashSet();
@@ -284,6 +295,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         }
 
         int id = s.NextId++;
+        // система сохраняет багажные бирки и посадочный талон вместе с новым статусом билета
         var tags = Enumerable.Range(1, count).Select(n => $"BG{id:000000}-{n:00}").ToArray();
         var registration = new FlightRegistration(id, ticketId, Now, $"BP{id:000000}", weight, count, tags);
         s.Registrations.Add(registration);

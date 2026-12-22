@@ -22,6 +22,7 @@ public enum ServiceClass
     First
 }
 
+// записи ссылаются друг на друга по идентификаторам
 public sealed record AirportInfo(int Id, string Name, string Iata, string City);
 public sealed record Airline(int Id, string Name, string Iata);
 public sealed record Airplane(int Id, string Registration, string Model, int Capacity, int AirlineId);
@@ -42,6 +43,7 @@ public sealed class AirportState
 {
     public const string SheremetyevoIata = "SVO";
 
+    // система находит основной аэропорт по его коду
     [System.Text.Json.Serialization.JsonIgnore]
     public int SheremetyevoId => Airports.Single(airport => airport.Iata == SheremetyevoIata).Id;
 
