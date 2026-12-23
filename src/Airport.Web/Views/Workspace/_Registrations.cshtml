@@ -85,8 +85,8 @@
                 <input type="hidden" name="flight" value="@Model.FlightFilter"/>
                 <input type="hidden" name="ticketSearch" value="@Model.TicketSearch"/>
                 <label>
-                    Документ пассажира
-                    <input placeholder="Например, 4510123456" name="Passport" required maxlength="150" value="@Model.Value("Passport")"/>
+                    Паспорт РФ (10 цифр без пробелов)
+                    <input placeholder="Например, 4510123456" name="Passport" required inputmode="numeric" pattern="[0-9]{10}" title="10 цифр без пробелов" value="@Model.Value("Passport")"/>
                 </label>
                 <label>
                     Вес багажа, кг

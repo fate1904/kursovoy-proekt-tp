@@ -155,6 +155,7 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         var now = Now;
         Require(status != FlightStatus.Scheduled || departure > now, "Вылет рейса по расписанию должен быть в будущем.");
         Require(status != FlightStatus.InProgress || departure <= now, "Рейс ещё не вылетел.");
+        Require(status != FlightStatus.InProgress || now < arrival, "Время прилёта уже наступило.");
         Require(status != FlightStatus.Completed || arrival <= now, "Время прилёта ещё не наступило.");
         if (id.HasValue)
         {
@@ -189,10 +190,16 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
         Require(!s.Tickets.Any(t => t.FlightId == id), "У рейса есть билеты. Измените статус вместо удаления.");
         return s.Flights.RemoveAll(f => f.Id == id);
     });
+    private static void ValidatePassport(string passport)
+    {
+        Require(passport is { Length: 10 } && passport.All(char.IsAsciiDigit),
+            "Введите серию и номер паспорта РФ: 10 цифр без пробелов.");
+    }
+
     public Passenger SavePassenger(int? id, string name, string passport, string contact) => repository.Update(s =>
     {
         name = Text(name, "ФИО");
-        passport = Text(passport, "Документ").ToUpperInvariant();
+        ValidatePassport(passport);
         contact = contact.Trim();
         Require(contact.Length <= 150, "Контакт слишком длинный.");
         if (id.HasValue)
@@ -275,7 +282,8 @@ public sealed class AirportService(IAirportRepository repository, Func<DateTime>
             "Регистрация доступна только на рейсы из Шереметьево.");
         Upcoming(flight);
         var passenger = Find(s.Passengers, p => p.Id == ticket.PassengerId, "Пассажир");
-        Require(passenger.Passport == passport.Trim().ToUpperInvariant(), "Документ не совпадает с данными пассажира.");
+        ValidatePassport(passport);
+        Require(passenger.Passport == passport, "Документ не совпадает с данными пассажира.");
         Require(!s.Registrations.Any(r => r.TicketId == ticketId), "Пассажир уже зарегистрирован.");
         var plane = Find(s.Airplanes, a => a.Id == flight.AirplaneId, "Самолёт");
         var(limit, pieces) = ticket.Class switch

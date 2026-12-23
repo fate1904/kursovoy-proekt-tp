@@ -55,7 +55,7 @@ public sealed class WorkflowTests
     public void OccupiedSeatIsRejectedWithoutChangingFile()
     {
         Issue();
-        var p = service.SavePassenger(null, "Петров Пётр", "TEST-002", "");
+        var p = service.SavePassenger(null, "Петров Пётр", "4500123457", "");
         string before = File.ReadAllText(Path.Combine(folder, "airport.json"));
         Assert.Throws<BusinessException>(() => Issue(31, p.Id));
         Assert.That(File.ReadAllText(Path.Combine(folder, "airport.json")), Is.EqualTo(before));
@@ -81,7 +81,8 @@ public sealed class WorkflowTests
     public void WrongPassportDoesNotRegisterOrChangeTicket()
     {
         var t = Issue();
-        Assert.Throws<BusinessException>(() => service.Register(t.Id, "WRONG"));
+        Assert.Throws<BusinessException>(() => service.Register(t.Id, "4500123457"));
+        Assert.Throws<BusinessException>(() => service.Register(t.Id, "4500123456 "));
         Assert.That(service.Snapshot().Registrations, Is.Empty);
         Assert.That(service.Snapshot().Tickets.Single().Status, Is.EqualTo(TicketStatus.Active));
     }
@@ -130,7 +131,7 @@ public sealed class WorkflowTests
     {
         var registered = Issue();
         service.Register(registered.Id, "4500123456");
-        var person = service.SavePassenger(null, "Другой пассажир", "OTHER", "");
+        var person = service.SavePassenger(null, "Другой пассажир", "4500123458", "");
         service.IssueTicket(7, person.Id, null, ServiceClass.Economy);
         var f = Flight();
         service.SaveFlight(f.Id, f.Number, 4, 1, 2, 5, f.Departure, f.Arrival, FlightStatus.Cancelled);
@@ -154,6 +155,9 @@ public sealed class WorkflowTests
         Assert.That(Flight().Status, Is.EqualTo(FlightStatus.InProgress));
 
         now = flight.Arrival;
+        Assert.Throws<BusinessException>(() => service.SaveFlight(flight.Id, flight.Number,
+            flight.AirlineId, flight.OriginId, flight.DestinationId, flight.AirplaneId,
+            flight.Departure, flight.Arrival, FlightStatus.InProgress));
         service.UpdateFlightStatuses();
         Assert.That(Flight().Status, Is.EqualTo(FlightStatus.Completed));
     }
@@ -175,8 +179,8 @@ public sealed class WorkflowTests
         var changed = service.SaveFlight(created.Id, "UA201", 4, 1, 3, 6, f.Departure.AddDays(1), f.Arrival.AddDays(1), FlightStatus.Delayed);
         Assert.That(changed.Number, Is.EqualTo("UA201"));
         service.DeleteFlight(created.Id);
-        var p = service.SavePassenger(null, "Новый пассажир", "NEW", "");
-        service.SavePassenger(p.Id, "Новое имя", "NEW", "test");
+        var p = service.SavePassenger(null, "Новый пассажир", "0123456789", "");
+        service.SavePassenger(p.Id, "Новое имя", "0123456789", "test");
         Assert.That(service.Snapshot().Passengers.Single(x => x.Id == p.Id).FullName, Is.EqualTo("Новое имя"));
         service.DeletePassenger(p.Id);
         Assert.That(service.Snapshot().Passengers.Any(x => x.Id == p.Id), Is.False);
@@ -185,6 +189,9 @@ public sealed class WorkflowTests
     [Test]
     public void DuplicatePassportAndDeletionOfReferencedPassengerAreRejected()
     {
+        foreach (var invalid in new[] { "123456789", "12345678901", "4500 123456", "450012345X", " 4500123456" })
+            Assert.Throws<BusinessException>(() => service.SavePassenger(null, "Другой", invalid, ""));
+        Assert.Throws<BusinessException>(() => service.SavePassenger(8, "Другой", "4500 123456", ""));
         Assert.Throws<BusinessException>(() => service.SavePassenger(null, "Другой", "4500123456", ""));
         Issue();
         Assert.Throws<BusinessException>(() => service.DeletePassenger(8));
